@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { squareAt } from "@shared/engine/board";
+import { stockHoldingsValue } from "@shared/engine/types";
 import type { ClientAction, GameState, PendingShopDecision } from "@shared/engine/types";
 
 export default function ShopDialog({
@@ -22,13 +23,18 @@ export default function ShopDialog({
   if (!shop || !me) return null;
 
   if (decision.kind === "buy") {
-    const canAfford = me.cash >= shop.value;
+    const stockValue = stockHoldingsValue(state, playerId);
+    const canAfford = me.cash + stockValue >= shop.value;
+    const needsStockSale = me.cash < shop.value;
     return (
       <div className="modal-backdrop">
         <div className="modal">
           <h2>🏪 {square.label}</h2>
           <p>This shop is unowned. Buy it for {shop.value} coins?</p>
           <p className="hint">Toll others will pay you: {shop.price} coins</p>
+          {needsStockSale && canAfford && (
+            <p className="hint">You'll automatically sell some shares to cover the gap.</p>
+          )}
           <div className="modal-actions">
             <button onClick={() => send({ type: "BUY_SHOP", accept: false })}>Skip</button>
             <button className="primary" disabled={!canAfford} onClick={() => send({ type: "BUY_SHOP", accept: true })}>

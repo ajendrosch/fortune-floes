@@ -10,6 +10,7 @@ import DebtDialog from "./DebtDialog";
 import StockMarketPanel from "./StockMarketPanel";
 import TradePanel from "./TradePanel";
 import BoardToken from "./BoardToken";
+import SquareInfoPanel from "./SquareInfoPanel";
 
 const SQUARE_ICON: Record<string, string> = {
   bank: "🏦",
@@ -62,6 +63,7 @@ export default function Board({
   const [dismissedCardKey, setDismissedCardKey] = useState<string | null>(null);
   const cardKey = state.lastCardDraw ? `${state.lastCardDraw.cardId}:${state.log.length}` : null;
   const showCardModal = cardKey !== null && cardKey !== dismissedCardKey;
+  const [hoveredSquareId, setHoveredSquareId] = useState<number | null>(null);
 
   return (
     <div className="game-shell">
@@ -87,7 +89,12 @@ export default function Board({
             const fill = sq.type === "shop" ? DISTRICT_LIGHT_COLORS[sq.district] : SQUARE_FILL[sq.type];
             const districtBorder = sq.type === "shop" ? DISTRICT_COLORS[sq.district] : "#90b8d8";
             return (
-              <g key={sq.id} className={`square square-${sq.type}${isCurrentSquare ? " square-active" : ""}`}>
+              <g
+                key={sq.id}
+                className={`square square-${sq.type}${isCurrentSquare ? " square-active" : ""}`}
+                onMouseEnter={() => setHoveredSquareId(sq.id)}
+                onClick={() => setHoveredSquareId(sq.id)}
+              >
                 <title>{sq.label}</title>
                 <rect
                   x={x - TILE / 2}
@@ -163,6 +170,7 @@ export default function Board({
             </span>
           ))}
         </div>
+        <SquareInfoPanel state={state} squareId={hoveredSquareId} />
         <StockMarketPanel state={state} playerId={playerId} send={send} />
         <TradePanel state={state} playerId={playerId} send={send} />
         <div className="log-feed">

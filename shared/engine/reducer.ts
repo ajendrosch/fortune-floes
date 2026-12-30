@@ -123,6 +123,35 @@ function executeShopSale(state: GameState, playerId: string, squareId: number): 
   return pushLog(s, `${player.name} sells ${square.label} back to the bank for ${saleValue} coins.`);
 }
 
+/** Sells off just enough shares (any district, largest holdings first) to raise at least
+ * `amountNeeded` in cash — used so a purchase can draw on stock holdings automatically
+ * instead of failing just because the cash on hand alone isn't quite enough. */
+function liquidateStocksForCash(state: GameState, playerId: string, amountNeeded: number): GameState {
+  let s = state;
+  let remaining = amountNeeded;
+  const byHoldingsDesc = [...s.districtMarkets].sort(
+    (a, b) => (b.holders[playerId] ?? 0) * b.sharePrice - (a.holders[playerId] ?? 0) * a.sharePrice
+  );
+  for (const market of byHoldingsDesc) {
+    if (remaining <= 0) break;
+    const owned = market.holders[playerId] ?? 0;
+    if (owned <= 0 || market.sharePrice <= 0) continue;
+    const sharesToSell = Math.min(owned, Math.ceil(remaining / market.sharePrice));
+    const proceeds = sharesToSell * market.sharePrice;
+    s = updatePlayer(s, playerId, (p) => ({ ...p, cash: p.cash + proceeds }));
+    s = {
+      ...s,
+      districtMarkets: s.districtMarkets.map((m) =>
+        m.district === market.district ? { ...m, holders: { ...m.holders, [playerId]: owned - sharesToSell } } : m
+      ),
+    };
+    const name = s.players.find((p) => p.id === playerId)!.name;
+    s = pushLog(s, `${name} sells ${sharesToSell} shares in ${DISTRICT_NAMES[market.district]} for ${proceeds} coins to help cover the purchase.`);
+    remaining -= proceeds;
+  }
+  return s;
+}
+
 function declareBankrupt(state: GameState, playerId: string): GameState {
   const player = state.players.find((p) => p.id === playerId);
   if (!player || player.bankrupt) return state;
@@ -512,7 +541,10 @@ function resolveLanding(state: GameState, playerId: string, squareId: number): G
     const { index, nextSeed } = pickIndex(s.rngState, CARDS.length);
     s = { ...s, rngState: nextSeed };
     const card = CARDS[index];
-    s = { ...s, lastCardDraw: { cardId: card.id, name: card.name, flavor: card.flavor, resultLog: "" } };
+    s = {
+      ...s,
+      lastCardDraw: { cardId: card.id, name: card.name, flavor: card.flavor, drawnBy: player.name, squareLabel: square.label },
+    };
     s = pushLog(s, `${player.name} drew "${card.name}": ${card.flavor}`);
     s = applyCard(s, playerId, card);
     // A card may have landed the player on a shop needing a buy/invest decision (via
@@ -623,11 +655,20 @@ export function applyAction(state: GameState, playerId: string, action: ClientAc
     const squareId = s.pendingDecision.squareId;
     const shop = s.shops[squareId];
     const square = squareAt(squareId);
-    if (action.accept && shop && player.cash >= shop.value) {
-      s = updatePlayer(s, playerId, (p) => ({ ...p, cash: p.cash - shop.value }));
-      s = updateShop(s, squareId, (sh) => ({ ...sh, ownerId: playerId }));
-      s = recalcDistrictPricing(s, playerId, square.district);
-      s = pushLog(s, `${player.name} bought ${square.label} for ${shop.value} coins.`);
+    if (action.accept && shop) {
+      // If cash alone isn't enough but cash + stock holdings covers it, automatically sell
+      // just enough shares first — you shouldn't have to pre-sell stock in a separate step
+      // before a purchase dialog you can't back out of.
+      if (player.cash < shop.value) {
+        s = liquidateStocksForCash(s, playerId, shop.value - player.cash);
+      }
+      const buyer = s.players.find((p) => p.id === playerId)!;
+      if (buyer.cash >= shop.value) {
+        s = updatePlayer(s, playerId, (p) => ({ ...p, cash: p.cash - shop.value }));
+        s = updateShop(s, squareId, (sh) => ({ ...sh, ownerId: playerId }));
+        s = recalcDistrictPricing(s, playerId, square.district);
+        s = pushLog(s, `${player.name} bought ${square.label} for ${shop.value} coins.`);
+      }
     }
     s = { ...s, turnPhase: "turn-end", pendingDecision: null };
     s = checkWinByPhaseEnd(s);
@@ -802,6 +843,7 @@ export {
   resolveCashState,
   declareBankrupt,
   executeShopSale,
+  liquidateStocksForCash,
   ownedShops,
   endTurnAndAdvance,
   connectionMultiplier,

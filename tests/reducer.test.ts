@@ -8,6 +8,7 @@ import {
   resolveCashState,
   declareBankrupt,
   executeShopSale,
+  liquidateStocksForCash,
   endTurnAndAdvance,
   connectionMultiplier,
   recalcShopPricing,
@@ -653,5 +654,40 @@ describe("new card effects", () => {
     const card = cardById("c28"); // Market Rally: +15% all districts
     state = applyCard(state, "p1", card);
     state.districtMarkets.forEach((m, i) => expect(m.sharePrice).toBeGreaterThan(before[i]));
+  });
+
+  it("liquidateStocksForCash sells just enough shares (largest holdings first) to cover the amount needed", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    state = {
+      ...state,
+      districtMarkets: state.districtMarkets.map((m, i) =>
+        i === 0 ? { ...m, sharePrice: 10, holders: { p1: 5 } } : i === 1 ? { ...m, sharePrice: 10, holders: { p1: 50 } } : m
+      ),
+    };
+    const cashBefore = state.players[0].cash;
+    state = liquidateStocksForCash(state, "p1", 120);
+    const player = state.players.find((p) => p.id === "p1")!;
+    // District 1 has the bigger holding (50 shares x 10g = 500g) so it should be sold from first.
+    expect(state.districtMarkets[1].holders["p1"]).toBeLessThan(50);
+    expect(state.districtMarkets[0].holders["p1"]).toBe(5); // untouched — enough was raised from district 1 alone
+    expect(player.cash).toBeGreaterThanOrEqual(cashBefore + 120);
+  });
+
+  it("BUY_SHOP automatically sells stock to cover the gap when cash alone isn't enough", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    state = {
+      ...state,
+      players: state.players.map((p, i) => (i === 0 ? { ...p, cash: 0 } : p)),
+      districtMarkets: state.districtMarkets.map((m, i) => (i === 0 ? { ...m, sharePrice: 50, holders: { p1: 100 } } : m)),
+      turnPhase: "awaiting-shop-decision",
+      pendingDecision: { squareId: 1, kind: "buy" },
+    };
+    state = applyAction(state, "p1", { type: "BUY_SHOP", accept: true });
+    expect(state.shops[1].ownerId).toBe("p1");
+    const player = state.players.find((p) => p.id === "p1")!;
+    expect(player.cash).toBeGreaterThanOrEqual(0);
+    expect(state.districtMarkets[0].holders["p1"]).toBeLessThan(100); // some shares were sold to cover the gap
   });
 });

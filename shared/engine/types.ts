@@ -72,7 +72,8 @@ export interface CardDraw {
   cardId: string;
   name: string;
   flavor: string;
-  resultLog: string;
+  drawnBy: string;
+  squareLabel: string;
 }
 
 export interface PendingTrade {
