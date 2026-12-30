@@ -24,7 +24,7 @@ export default function PlayerHud({ state, playerId }: { state: GameState; playe
               {!p.connected && <span className="offline-tag">away</span>}
             </div>
             <div className="hud-stats">
-              <span>💰 {p.cash}</span>
+              <span className={p.cash < 0 ? "cash-negative" : undefined}>💰 {p.cash}</span>
               <span>📈 {netWorth(state, p)}</span>
               <span>Lv {p.level}</span>
             </div>

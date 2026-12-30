@@ -4,6 +4,7 @@ import { computeSalary } from "./salary";
 import { nextRandom, pickIndex, rollDie } from "./rng";
 import {
   ALL_SUITS,
+  FORCED_SALE_FRACTION,
   type ClientAction,
   type GameState,
   type LogEntry,
@@ -70,10 +71,90 @@ function updateShop(state: GameState, squareId: number, fn: (s: ShopState) => Sh
   return { ...state, shops: { ...state.shops, [squareId]: fn(shop) } };
 }
 
-/** Deducts cash but never lets it go negative — a player's safety net is their net worth
- * (cash + shop/stock value), not raw cash, so bankruptcy is checked separately afterwards. */
+/** Deducts cash — can go negative on purpose; resolveCashState() handles what happens next
+ * (forcing a shop sale to cover the shortfall, or declaring bankruptcy if that's not possible). */
 function debitCash(state: GameState, playerId: string, amount: number): GameState {
-  return updatePlayer(state, playerId, (p) => ({ ...p, cash: Math.max(0, p.cash - amount) }));
+  return updatePlayer(state, playerId, (p) => ({ ...p, cash: p.cash - amount }));
+}
+
+function ownedShops(state: GameState, playerId: string): ShopState[] {
+  return Object.values(state.shops).filter((sh) => sh.ownerId === playerId);
+}
+
+/** Sells a shop back to the bank for a fraction of its value — used both when a player
+ * chooses to sell to cover a debt, and for the automatic cheapest-first liquidation applied
+ * to a bystander who goes into debt from someone else's turn (e.g. a "pay everyone" card). */
+function executeShopSale(state: GameState, playerId: string, squareId: number): GameState {
+  let s = state;
+  const shop = s.shops[squareId];
+  const square = squareAt(squareId);
+  if (!shop || shop.ownerId !== playerId || !square.shopDefaults) return s;
+  const saleValue = Math.round(shop.value * FORCED_SALE_FRACTION);
+  const player = s.players.find((p) => p.id === playerId)!;
+  s = updatePlayer(s, playerId, (p) => ({ ...p, cash: p.cash + saleValue }));
+  s = updateShop(s, squareId, (sh) => ({
+    ...sh,
+    ownerId: null,
+    invested: 0,
+    value: square.shopDefaults!.baseValue,
+    price: square.shopDefaults!.basePrice,
+    maxCapital: square.shopDefaults!.maxCapital,
+  }));
+  return pushLog(s, `${player.name} sells ${square.label} back to the bank for ${saleValue} coins.`);
+}
+
+function declareBankrupt(state: GameState, playerId: string): GameState {
+  const player = state.players.find((p) => p.id === playerId);
+  if (!player || player.bankrupt) return state;
+  let s = updatePlayer(state, playerId, (p) => ({ ...p, bankrupt: true, cash: 0 }));
+  for (const shop of ownedShops(s, playerId)) {
+    const square = squareAt(shop.squareId);
+    if (!square.shopDefaults) continue;
+    s = updateShop(s, shop.squareId, (sh) => ({
+      ...sh,
+      ownerId: null,
+      invested: 0,
+      value: square.shopDefaults!.baseValue,
+      price: square.shopDefaults!.basePrice,
+      maxCapital: square.shopDefaults!.maxCapital,
+    }));
+  }
+  return pushLog(s, `${player.name} couldn't cover their debts even after selling everything, and has gone bankrupt.`);
+}
+
+/**
+ * Called after any debit that might have pushed a player's cash negative.
+ * - If it's the current player's own turn, they get an interactive "sell a shop to cover this"
+ *   prompt (awaiting-debt-settlement) instead of being auto-bankrupted.
+ * - If it's a bystander who went into debt from someone else's effect, we auto-sell their
+ *   cheapest shops first (there's no clean way to interrupt someone else's turn to ask them).
+ * - Either way, if there's nothing left to sell and cash is still negative, they go bankrupt.
+ */
+function resolveCashState(state: GameState, playerId: string): GameState {
+  let s = state;
+  let player = s.players.find((p) => p.id === playerId);
+  if (!player || player.cash >= 0 || player.bankrupt) return s;
+
+  const isCurrentActor = s.players[s.currentPlayerIndex]?.id === playerId;
+
+  if (isCurrentActor) {
+    if (ownedShops(s, playerId).length > 0) {
+      return { ...s, turnPhase: "awaiting-debt-settlement" };
+    }
+    return declareBankrupt(s, playerId);
+  }
+
+  while (player!.cash < 0) {
+    const shops = ownedShops(s, playerId);
+    if (shops.length === 0) break;
+    const cheapest = shops.reduce((a, b) => (a.value <= b.value ? a : b));
+    s = executeShopSale(s, playerId, cheapest.squareId);
+    player = s.players.find((p) => p.id === playerId);
+  }
+  if (player!.cash < 0) {
+    s = declareBankrupt(s, playerId);
+  }
+  return s;
 }
 
 function connectionMultiplier(state: GameState, playerId: string, squareId: number): number {
@@ -131,29 +212,6 @@ function endTurnAndAdvance(state: GameState): GameState {
   return { ...s, currentPlayerIndex: next };
 }
 
-function checkBankruptcy(state: GameState, playerId: string): GameState {
-  const player = state.players.find((p) => p.id === playerId);
-  if (!player) return state;
-  if (netWorth(state, player) > 0 || player.bankrupt) return state;
-  let s = updatePlayer(state, playerId, (p) => ({ ...p, bankrupt: true, cash: 0 }));
-  // Release all shops back to the bank.
-  for (const shop of Object.values(s.shops)) {
-    if (shop.ownerId === playerId) {
-      s = updateShop(s, shop.squareId, (sh) => ({ ...sh, ownerId: null, invested: 0 }));
-      const square = squareAt(shop.squareId);
-      if (square.shopDefaults) {
-        s = updateShop(s, shop.squareId, (sh) => ({
-          ...sh,
-          value: square.shopDefaults!.baseValue,
-          price: square.shopDefaults!.basePrice,
-          maxCapital: square.shopDefaults!.maxCapital,
-        }));
-      }
-    }
-  }
-  return pushLog(s, `${player.name} has gone bankrupt and is out of the game.`);
-}
-
 function applyCard(state: GameState, playerId: string, card: CardDefinition): GameState {
   let s = state;
   const player = () => s.players.find((p) => p.id === playerId)!;
@@ -198,26 +256,24 @@ function applyCard(state: GameState, playerId: string, card: CardDefinition): Ga
       break;
     case "PAY_FLAT":
       s = debitCash(s, playerId, effect.amount);
-      s = checkBankruptcy(s, playerId);
+      s = resolveCashState(s, playerId);
       break;
     case "GAIN_FROM_EACH_PLAYER": {
       for (const other of s.players) {
         if (other.id === playerId || other.bankrupt) continue;
-        const paid = Math.min(effect.amount, other.cash);
-        s = debitCash(s, other.id, paid);
-        s = updatePlayer(s, playerId, (p) => ({ ...p, cash: p.cash + paid }));
-        s = checkBankruptcy(s, other.id);
+        s = debitCash(s, other.id, effect.amount);
+        s = updatePlayer(s, playerId, (p) => ({ ...p, cash: p.cash + effect.amount }));
+        s = resolveCashState(s, other.id);
       }
       break;
     }
     case "PAY_EACH_PLAYER": {
       for (const other of s.players) {
         if (other.id === playerId || other.bankrupt) continue;
-        const paid = Math.min(effect.amount, player().cash);
-        s = debitCash(s, playerId, paid);
-        s = updatePlayer(s, other.id, (p) => ({ ...p, cash: p.cash + paid }));
+        s = debitCash(s, playerId, effect.amount);
+        s = updatePlayer(s, other.id, (p) => ({ ...p, cash: p.cash + effect.amount }));
       }
-      s = checkBankruptcy(s, playerId);
+      s = resolveCashState(s, playerId);
       break;
     }
     case "GAIN_PER_SHOP": {
@@ -266,7 +322,7 @@ function applyCard(state: GameState, playerId: string, card: CardDefinition): Ga
         const amount = Math.max(0, Math.round(richest.cash * (effect.percent / 100)));
         s = debitCash(s, richest.id, amount);
         s = updatePlayer(s, playerId, (p) => ({ ...p, cash: p.cash + amount }));
-        s = checkBankruptcy(s, richest.id);
+        s = resolveCashState(s, richest.id);
       }
       break;
     }
@@ -276,7 +332,7 @@ function applyCard(state: GameState, playerId: string, card: CardDefinition): Ga
         const amount = Math.max(0, Math.round(player().cash * (effect.percent / 100)));
         s = debitCash(s, playerId, amount);
         s = updatePlayer(s, last.id, (p) => ({ ...p, cash: p.cash + amount }));
-        s = checkBankruptcy(s, playerId);
+        s = resolveCashState(s, playerId);
       }
       break;
     }
@@ -338,9 +394,10 @@ function resolveLanding(state: GameState, playerId: string, squareId: number): G
     s = { ...s, lastCardDraw: { cardId: card.id, name: card.name, flavor: card.flavor, resultLog: "" } };
     s = pushLog(s, `${player.name} drew "${card.name}": ${card.flavor}`);
     s = applyCard(s, playerId, card);
-    // A card that moves the player again (MOVE_AGAIN/MOVE_FORWARD/TELEPORT_TO_BANK) may have landed
-    // them on a shop that needs a buy/invest decision — don't clobber that with "turn-end".
-    if (s.turnPhase !== "awaiting-shop-decision") {
+    // A card may have landed the player on a shop needing a buy/invest decision (via
+    // MOVE_AGAIN/MOVE_FORWARD/TELEPORT_TO_BANK), or put them into debt needing a forced
+    // sale (via a pay-out effect) — don't clobber either of those with "turn-end".
+    if (s.turnPhase !== "awaiting-shop-decision" && s.turnPhase !== "awaiting-debt-settlement") {
       s = { ...s, turnPhase: "turn-end" };
     }
     return s;
@@ -366,11 +423,14 @@ function resolveLanding(state: GameState, playerId: string, squareId: number): G
       s = debitCash(s, playerId, shop.price);
       s = updatePlayer(s, shop.ownerId, (p) => ({ ...p, cash: p.cash + shop.price }));
       s = pushLog(s, `${player.name} paid ${shop.price} coins to shop at ${square.label} (owned by ${owner.name}).`);
-      s = checkBankruptcy(s, playerId);
+      s = resolveCashState(s, playerId);
     } else if (owner) {
       s = pushLog(s, `${square.label} is closed today — ${player.name} shops for free.`);
     }
-    return { ...s, turnPhase: "turn-end" };
+    if (s.turnPhase !== "awaiting-debt-settlement") {
+      s = { ...s, turnPhase: "turn-end" };
+    }
+    return s;
   }
 
   return { ...s, turnPhase: "turn-end" };
@@ -475,6 +535,26 @@ export function applyAction(state: GameState, playerId: string, action: ClientAc
     return touchCurrentPlayerClock(s);
   }
 
+  if (action.type === "SELL_SHOP") {
+    if (!isCurrent || s.turnPhase !== "awaiting-debt-settlement") return s;
+    const shop = s.shops[action.squareId];
+    if (!shop || shop.ownerId !== playerId) return s;
+    s = executeShopSale(s, playerId, action.squareId);
+    const updated = s.players.find((p) => p.id === playerId)!;
+    if (updated.cash >= 0) {
+      s = { ...s, turnPhase: "turn-end" };
+    } else if (ownedShops(s, playerId).length === 0) {
+      s = declareBankrupt(s, playerId);
+      s = { ...s, turnPhase: "turn-end" };
+    }
+    // else: still negative but more shops to sell — stay in awaiting-debt-settlement
+    if (s.turnPhase === "turn-end") {
+      s = checkWinByPhaseEnd(s);
+      if (s.phase !== "ended") s = endTurnAndAdvance(s);
+    }
+    return touchCurrentPlayerClock(s);
+  }
+
   return s;
 }
 
@@ -502,7 +582,10 @@ export {
   movePlayer,
   resolveLanding,
   applyCard,
-  checkBankruptcy,
+  resolveCashState,
+  declareBankrupt,
+  executeShopSale,
+  ownedShops,
   endTurnAndAdvance,
   connectionMultiplier,
   recalcShopPricing,

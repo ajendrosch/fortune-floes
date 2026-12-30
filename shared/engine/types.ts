@@ -49,6 +49,7 @@ export interface PlayerState {
 export type TurnPhase =
   | "awaiting-roll"
   | "awaiting-shop-decision"
+  | "awaiting-debt-settlement"
   | "turn-end";
 
 export interface PendingShopDecision {
@@ -98,7 +99,11 @@ export type ClientAction =
   | { type: "ROLL_DICE" }
   | { type: "BUY_SHOP"; accept: boolean }
   | { type: "INVEST_SHOP"; accept: boolean; amount: number }
+  | { type: "SELL_SHOP"; squareId: number }
   | { type: "SET_TARGET_NET_WORTH"; amount: number };
+
+/** Selling a shop back to the bank to cover a cash shortfall only pays this fraction of its value. */
+export const FORCED_SALE_FRACTION = 0.75;
 
 export function netWorth(state: GameState, player: PlayerState): number {
   let total = player.cash;

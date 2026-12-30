@@ -6,6 +6,7 @@ import PlayerHud from "./PlayerHud";
 import DicePanel from "./DicePanel";
 import CardModal from "./CardModal";
 import ShopDialog from "./ShopDialog";
+import DebtDialog from "./DebtDialog";
 
 const SQUARE_ICON: Record<string, string> = {
   bank: "🏦",
@@ -171,6 +172,10 @@ export default function Board({
 
       {isMyTurn && state.pendingDecision && (
         <ShopDialog state={state} playerId={playerId} decision={state.pendingDecision} send={send} />
+      )}
+
+      {isMyTurn && state.turnPhase === "awaiting-debt-settlement" && (
+        <DebtDialog state={state} playerId={playerId} send={send} />
       )}
     </div>
   );

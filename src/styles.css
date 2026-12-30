@@ -279,3 +279,24 @@ input {
   color: #6b7f93;
   font-size: 0.85rem;
 }
+
+.debt-modal h2 {
+  color: #b91c1c;
+}
+
+.debt-shop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.debt-shop-list button {
+  background: #fee2e2;
+  color: #7f1d1d;
+  text-align: left;
+}
+
+.hud-stats .cash-negative {
+  color: #dc2626;
+  font-weight: 700;
+}

@@ -5,7 +5,9 @@ import {
   STARTING_CASH,
   movePlayer,
   applyCard,
-  checkBankruptcy,
+  resolveCashState,
+  declareBankrupt,
+  executeShopSale,
   endTurnAndAdvance,
   connectionMultiplier,
   recalcShopPricing,
@@ -258,32 +260,13 @@ describe("net worth, salary and bankruptcy", () => {
     expect(state.winnerId).toBe("p1");
   });
 
-  it("marks a player bankrupt and returns their shops to the bank when net worth hits zero", () => {
+  it("does nothing when cash is non-negative, even at exactly zero", () => {
     let state = createInitialState(1);
     state = joinTwoPlayers(state);
-    state = {
-      ...state,
-      players: state.players.map((p, i) => (i === 0 ? { ...p, cash: 0 } : p)),
-      // A shop worth 0 keeps net worth at exactly zero so bankruptcy actually triggers.
-      shops: { ...state.shops, 1: { ...state.shops[1], ownerId: "p1", value: 0 } },
-    };
-    state = checkBankruptcy(state, "p1");
-    const player = state.players.find((p) => p.id === "p1")!;
-    expect(player.bankrupt).toBe(true);
-    expect(state.shops[1].ownerId).toBeNull();
-  });
-
-  it("does NOT bankrupt a player with zero cash who still owns a valuable shop", () => {
-    let state = createInitialState(1);
-    state = joinTwoPlayers(state);
-    state = {
-      ...state,
-      players: state.players.map((p, i) => (i === 0 ? { ...p, cash: 0 } : p)),
-      shops: { ...state.shops, 1: { ...state.shops[1], ownerId: "p1", value: 500 } },
-    };
-    state = checkBankruptcy(state, "p1");
-    const player = state.players.find((p) => p.id === "p1")!;
-    expect(player.bankrupt).toBe(false);
+    state = { ...state, players: state.players.map((p, i) => (i === 0 ? { ...p, cash: 0 } : p)) };
+    const before = state;
+    state = resolveCashState(state, "p1");
+    expect(state).toBe(before);
   });
 
   it("ends the game once only one non-bankrupt player remains", () => {
@@ -293,5 +276,126 @@ describe("net worth, salary and bankruptcy", () => {
     state = endTurnAndAdvance(state);
     expect(state.phase).toBe("ended");
     expect(state.winnerId).toBe("p2");
+  });
+});
+
+describe("forced liquidation on debt", () => {
+  it("sells a shop back to the bank for 75% of its value and resets it to an unowned shop", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    state = { ...state, shops: { ...state.shops, 1: { ...state.shops[1], ownerId: "p1", value: 400, invested: 250 } } };
+    const cashBefore = state.players[0].cash;
+    state = executeShopSale(state, "p1", 1);
+    const player = state.players.find((p) => p.id === "p1")!;
+    expect(player.cash).toBe(cashBefore + 300); // 400 * 0.75
+    expect(state.shops[1].ownerId).toBeNull();
+    expect(state.shops[1].invested).toBe(0);
+  });
+
+  it("puts the current player into awaiting-debt-settlement instead of bankrupting them outright, as long as they still own a shop", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state); // p1 is current (currentPlayerIndex 0)
+    state = {
+      ...state,
+      players: state.players.map((p, i) => (i === 0 ? { ...p, cash: -50 } : p)),
+      shops: { ...state.shops, 1: { ...state.shops[1], ownerId: "p1", value: 200 } },
+    };
+    state = resolveCashState(state, "p1");
+    const player = state.players.find((p) => p.id === "p1")!;
+    expect(state.turnPhase).toBe("awaiting-debt-settlement");
+    expect(player.bankrupt).toBe(false);
+  });
+
+  it("bankrupts the current player immediately if they go negative with no shops to sell", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    state = { ...state, players: state.players.map((p, i) => (i === 0 ? { ...p, cash: -50 } : p)) };
+    state = resolveCashState(state, "p1");
+    const player = state.players.find((p) => p.id === "p1")!;
+    expect(player.bankrupt).toBe(true);
+    expect(player.cash).toBe(0);
+  });
+
+  it("the SELL_SHOP action covers the debt and ends the turn once cash is non-negative again", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    state = {
+      ...state,
+      turnPhase: "awaiting-debt-settlement",
+      players: state.players.map((p, i) => (i === 0 ? { ...p, cash: -50 } : p)),
+      shops: { ...state.shops, 1: { ...state.shops[1], ownerId: "p1", value: 200 } },
+    };
+    state = applyAction(state, "p1", { type: "SELL_SHOP", squareId: 1 });
+    const player = state.players.find((p) => p.id === "p1")!;
+    expect(player.cash).toBe(-50 + 150); // 200 * 0.75
+    expect(player.bankrupt).toBe(false);
+    expect(state.turnPhase).toBe("awaiting-roll"); // turn ended and advanced
+    expect(state.currentPlayerIndex).toBe(1);
+  });
+
+  it("stays in awaiting-debt-settlement if one sale isn't enough but another shop remains", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    state = {
+      ...state,
+      turnPhase: "awaiting-debt-settlement",
+      players: state.players.map((p, i) => (i === 0 ? { ...p, cash: -1000 } : p)),
+      shops: {
+        ...state.shops,
+        1: { ...state.shops[1], ownerId: "p1", value: 200 },
+        2: { ...state.shops[2], ownerId: "p1", value: 500 },
+      },
+    };
+    state = applyAction(state, "p1", { type: "SELL_SHOP", squareId: 1 });
+    let player = state.players.find((p) => p.id === "p1")!;
+    expect(player.bankrupt).toBe(false);
+    expect(state.turnPhase).toBe("awaiting-debt-settlement"); // still short, but shop 2 is still sellable
+    expect(player.cash).toBeLessThan(0);
+    expect(state.shops[2].ownerId).toBe("p1"); // untouched — player chooses what to sell next
+  });
+
+  it("auto-liquidates a bystander's cheapest shop when someone else's card effect pushes them into debt", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state); // currentPlayerIndex 0 -> p1 is current, p2 is the bystander
+    state = {
+      ...state,
+      players: state.players.map((p, i) => (i === 1 ? { ...p, cash: -30 } : p)),
+      shops: {
+        ...state.shops,
+        1: { ...state.shops[1], ownerId: "p2", value: 100 }, // cheaper — should be sold first
+        2: { ...state.shops[2], ownerId: "p2", value: 900 },
+      },
+    };
+    state = resolveCashState(state, "p2");
+    const player = state.players.find((p) => p.id === "p2")!;
+    expect(state.shops[1].ownerId).toBeNull(); // cheapest shop auto-sold
+    expect(state.shops[2].ownerId).toBe("p2"); // the valuable one is left alone
+    expect(player.bankrupt).toBe(false);
+    expect(player.cash).toBeGreaterThanOrEqual(0);
+  });
+
+  it("bankrupts a bystander who can't cover their debt even after auto-selling everything", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    state = {
+      ...state,
+      players: state.players.map((p, i) => (i === 1 ? { ...p, cash: -10000 } : p)),
+      shops: { ...state.shops, 1: { ...state.shops[1], ownerId: "p2", value: 100 } },
+    };
+    state = resolveCashState(state, "p2");
+    const player = state.players.find((p) => p.id === "p2")!;
+    expect(player.bankrupt).toBe(true);
+  });
+
+  it("declareBankrupt releases every owned shop back to its default, unowned state", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    state = { ...state, shops: { ...state.shops, 1: { ...state.shops[1], ownerId: "p1", value: 999, invested: 500 } } };
+    state = declareBankrupt(state, "p1");
+    const player = state.players.find((p) => p.id === "p1")!;
+    expect(player.bankrupt).toBe(true);
+    expect(player.cash).toBe(0);
+    expect(state.shops[1].ownerId).toBeNull();
+    expect(state.shops[1].invested).toBe(0);
   });
 });
