@@ -1,0 +1,281 @@
+:root {
+  --ice: #eaf6ff;
+  --ice-deep: #cfeeff;
+  --blue: #2563eb;
+  --navy: #1e3a5f;
+  --accent: #f97316;
+  font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: linear-gradient(180deg, #e6f4ff 0%, #ffffff 60%);
+  color: var(--navy);
+}
+
+.centered {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: 1.5rem;
+  text-align: center;
+}
+
+h1 {
+  margin: 0;
+  font-size: 2.2rem;
+}
+
+.subtitle {
+  color: #4b6584;
+  margin: 0;
+}
+
+button {
+  cursor: pointer;
+  border: none;
+  border-radius: 10px;
+  padding: 0.6rem 1.1rem;
+  font-size: 1rem;
+  background: var(--ice-deep);
+  color: var(--navy);
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+button.primary {
+  background: var(--blue);
+  color: white;
+  font-weight: 600;
+}
+
+input {
+  border: 1px solid #b8d8f0;
+  border-radius: 8px;
+  padding: 0.5rem 0.7rem;
+  font-size: 1rem;
+}
+
+.landing-actions,
+.join-form,
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  width: min(420px, 90vw);
+}
+
+.join-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.join-link {
+  width: min(500px, 90vw);
+  text-align: center;
+}
+
+.player-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: center;
+}
+
+.player-chip {
+  border: 2px solid #999;
+  border-radius: 999px;
+  padding: 0.3rem 0.8rem;
+  background: white;
+}
+
+.character-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.6rem;
+}
+
+.character-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  border: 2px solid #ccc;
+  background: white;
+  border-radius: 12px;
+  padding: 0.6rem;
+  text-align: left;
+}
+
+.character-card.selected {
+  background: var(--ice);
+}
+
+.character-card span {
+  font-size: 0.75rem;
+  color: #556;
+}
+
+.game-shell {
+  display: grid;
+  grid-template-columns: 1fr;
+  min-height: 100vh;
+}
+
+@media (min-width: 900px) {
+  .game-shell {
+    grid-template-columns: 2fr 1fr;
+  }
+}
+
+.board-area {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.board-svg {
+  width: min(90vmin, 820px);
+  height: min(90vmin, 820px);
+  background: radial-gradient(circle, #ffffff 0%, #d7eeff 100%);
+  border-radius: 24px;
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  padding: 1rem;
+  background: #f4faff;
+  border-left: 1px solid #d5e8f7;
+}
+
+.player-hud {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.hud-card {
+  border: 2px solid #ccc;
+  border-radius: 12px;
+  padding: 0.5rem 0.7rem;
+  background: white;
+}
+
+.hud-card.active {
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.35);
+}
+
+.hud-name {
+  font-weight: 700;
+}
+
+.hud-stats {
+  display: flex;
+  gap: 0.7rem;
+  font-size: 0.85rem;
+}
+
+.hud-suits {
+  display: flex;
+  gap: 0.3rem;
+  margin-top: 0.2rem;
+}
+
+.suit-missing {
+  opacity: 0.25;
+}
+
+.bankrupt-tag,
+.offline-tag {
+  font-size: 0.7rem;
+  color: #d33;
+  margin-left: 0.3rem;
+}
+
+.turn-panel {
+  text-align: center;
+}
+
+.turn-indicator {
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+.dice-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.dice-button {
+  font-size: 1.1rem;
+  padding: 0.8rem 1.4rem;
+}
+
+.log-feed {
+  flex: 1;
+  overflow-y: auto;
+  max-height: 40vh;
+  font-size: 0.85rem;
+  background: white;
+  border-radius: 10px;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid #d5e8f7;
+}
+
+.log-entry {
+  margin: 0.2rem 0;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(10, 30, 50, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10;
+}
+
+.modal {
+  background: white;
+  border-radius: 16px;
+  padding: 1.4rem;
+  width: min(420px, 90vw);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.modal-actions {
+  display: flex;
+  gap: 0.6rem;
+  justify-content: flex-end;
+}
+
+.ranking {
+  text-align: left;
+  width: min(420px, 90vw);
+}
+
+.ranking .me {
+  font-weight: 700;
+}
+
+.hint {
+  color: #6b7f93;
+  font-size: 0.85rem;
+}
