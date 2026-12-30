@@ -23,6 +23,7 @@ export const DISTRICT_COUNT = 4;
 export const BASE_SHARE_PRICE = 20;
 export const SHARE_PRICE_PER_DISTRICT_VALUE = 0.05;
 export const MAX_SHARES_PER_TRANSACTION = 50;
+export const SUIT_CONSOLATION_CASH = 50;
 const CONNECTION_BONUS_PER_SHOP = 0.08;
 
 export function createInitialState(seed: number): GameState {
@@ -387,12 +388,17 @@ function applyCard(state: GameState, playerId: string, card: CardDefinition): Ga
       const { index, nextSeed } = pickIndex(s.rngState, s.districtMarkets.length);
       s = { ...s, rngState: nextSeed };
       s = applyStockPricePercent(s, index, effect.percent);
+      s = pushLog(
+        s,
+        `${DISTRICT_NAMES[index]}'s stock price ${effect.percent >= 0 ? "rose" : "fell"} by ${Math.abs(effect.percent)}% — now ${s.districtMarkets[index].sharePrice}g/share.`
+      );
       break;
     }
     case "STOCK_PRICE_PERCENT_ALL_DISTRICTS": {
       for (const market of s.districtMarkets) {
         s = applyStockPricePercent(s, market.district, effect.percent);
       }
+      s = pushLog(s, `Every district's stock price ${effect.percent >= 0 ? "rose" : "fell"} by ${Math.abs(effect.percent)}%.`);
       break;
     }
     case "GAIN_RANDOM_SHARES": {
@@ -404,12 +410,16 @@ function applyCard(state: GameState, playerId: string, card: CardDefinition): Ga
           m.district === index ? { ...m, holders: { ...m.holders, [playerId]: (m.holders[playerId] ?? 0) + effect.shares } } : m
         ),
       };
+      s = pushLog(s, `${player().name} receives ${effect.shares} free shares in ${DISTRICT_NAMES[index]}.`);
       break;
     }
     case "GAIN_DIVIDEND_PERCENT": {
       const dividend = Math.round(stockHoldingsValue(s, playerId) * (effect.percent / 100));
       if (dividend > 0) {
         s = updatePlayer(s, playerId, (p) => ({ ...p, cash: p.cash + dividend }));
+        s = pushLog(s, `${player().name} earns a ${dividend}-coin dividend on their shares.`);
+      } else {
+        s = pushLog(s, `${player().name} doesn't own any shares, so there's no dividend to collect.`);
       }
       break;
     }
@@ -422,17 +432,32 @@ function movePlayer(state: GameState, playerId: string, steps: number): GameStat
   const player = s.players.find((p) => p.id === playerId)!;
   const from = player.position;
   const to = (from + steps) % BOARD_LENGTH;
-  // Collect suit tokens for every suit square passed over or landed on.
+  // Collect suit tokens for every suit square passed over or landed on. If the player
+  // already holds that token, they get a small consolation payout instead of nothing —
+  // otherwise a suit square you've already cleared looks like it does nothing at all.
   let collected: typeof player.suits = [];
+  let consolationCash = 0;
   for (let i = 1; i <= steps; i++) {
     const sq = squareAt(from + i);
-    if (sq.type === "suit" && sq.suit && !player.suits.includes(sq.suit) && !collected.includes(sq.suit)) {
-      collected.push(sq.suit);
+    if (sq.type === "suit" && sq.suit) {
+      if (!player.suits.includes(sq.suit) && !collected.includes(sq.suit)) {
+        collected.push(sq.suit);
+      } else {
+        consolationCash += SUIT_CONSOLATION_CASH;
+      }
     }
   }
-  s = updatePlayer(s, playerId, (p) => ({ ...p, position: to, suits: [...p.suits, ...collected] }));
+  s = updatePlayer(s, playerId, (p) => ({
+    ...p,
+    position: to,
+    suits: [...p.suits, ...collected],
+    cash: p.cash + consolationCash,
+  }));
   if (collected.length > 0) {
     s = pushLog(s, `${player.name} picked up ${collected.join(", ")} on the way.`);
+  }
+  if (consolationCash > 0) {
+    s = pushLog(s, `${player.name} already had that token — grabbed ${consolationCash} coins instead.`);
   }
   return resolveLanding(s, playerId, to);
 }
@@ -612,17 +637,17 @@ export function applyAction(state: GameState, playerId: string, action: ClientAc
 
   if (action.type === "INVEST_SHOP") {
     if (!isCurrent || s.turnPhase !== "awaiting-shop-decision" || s.pendingDecision?.kind !== "invest") return s;
-    const squareId = s.pendingDecision.squareId;
-    const shop = s.shops[squareId];
-    if (action.accept && shop) {
+    // You can invest in any shop you own, not just the one you landed on.
+    const shop = s.shops[action.squareId];
+    if (action.accept && shop && shop.ownerId === playerId) {
       const amount = Math.max(0, Math.min(INVEST_STEP * 9, Math.round(action.amount)));
       const room = shop.maxCapital - shop.invested;
       const spend = Math.min(amount, room, player.cash);
       if (spend > 0) {
         s = updatePlayer(s, playerId, (p) => ({ ...p, cash: p.cash - spend }));
-        s = updateShop(s, squareId, (sh) => ({ ...sh, invested: sh.invested + spend }));
-        s = recalcShopPricing(s, squareId);
-        s = pushLog(s, `${player.name} invested ${spend} coins in ${squareAt(squareId).label}.`);
+        s = updateShop(s, action.squareId, (sh) => ({ ...sh, invested: sh.invested + spend }));
+        s = recalcShopPricing(s, action.squareId);
+        s = pushLog(s, `${player.name} invested ${spend} coins in ${squareAt(action.squareId).label}.`);
       }
     }
     s = { ...s, turnPhase: "turn-end", pendingDecision: null };
@@ -652,7 +677,8 @@ export function applyAction(state: GameState, playerId: string, action: ClientAc
   }
 
   if (action.type === "BUY_STOCK") {
-    if (!isCurrent || s.turnPhase !== "awaiting-roll") return s;
+    // Deliberately not gated to "your turn" — the stock market is always open, like a real
+    // exchange, so you can react to a district taking off at any moment, not just before you roll.
     const market = s.districtMarkets[action.district];
     if (!market) return s;
     const affordable = Math.floor(player.cash / market.sharePrice);
@@ -672,7 +698,6 @@ export function applyAction(state: GameState, playerId: string, action: ClientAc
   }
 
   if (action.type === "SELL_STOCK") {
-    if (!isCurrent || s.turnPhase !== "awaiting-roll") return s;
     const market = s.districtMarkets[action.district];
     if (!market) return s;
     const owned = market.holders[playerId] ?? 0;

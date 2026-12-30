@@ -91,7 +91,12 @@ export default class FortuneFloesRoom implements Party.Server {
     } else if (state.turnPhase === "awaiting-shop-decision" && state.pendingDecision?.kind === "buy") {
       this.state = applyAction(state, player.id, { type: "BUY_SHOP", accept: false });
     } else if (state.turnPhase === "awaiting-shop-decision" && state.pendingDecision?.kind === "invest") {
-      this.state = applyAction(state, player.id, { type: "INVEST_SHOP", accept: false, amount: 0 });
+      this.state = applyAction(state, player.id, {
+        type: "INVEST_SHOP",
+        accept: false,
+        squareId: state.pendingDecision.squareId,
+        amount: 0,
+      });
     } else if (state.turnPhase === "awaiting-debt-settlement") {
       const cheapest = Object.values(state.shops)
         .filter((sh) => sh.ownerId === player.id)

@@ -124,7 +124,7 @@ export type ClientAction =
   | { type: "START_GAME" }
   | { type: "ROLL_DICE" }
   | { type: "BUY_SHOP"; accept: boolean }
-  | { type: "INVEST_SHOP"; accept: boolean; amount: number }
+  | { type: "INVEST_SHOP"; accept: boolean; squareId: number; amount: number }
   | { type: "SELL_SHOP"; squareId: number }
   | { type: "BUY_STOCK"; district: number; shares: number }
   | { type: "SELL_STOCK"; district: number; shares: number }

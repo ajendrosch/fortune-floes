@@ -1,4 +1,5 @@
 import { useState } from "react";
+import HarbourSkyline from "./HarbourSkyline";
 
 export default function Landing({
   onHost,
@@ -11,6 +12,7 @@ export default function Landing({
 
   return (
     <div className="centered landing">
+      <HarbourSkyline />
       <h1>🐧 Fortune Floes</h1>
       <p className="subtitle">A roll-and-trade harbour game for 2–4 penguins.</p>
       <div className="landing-actions">

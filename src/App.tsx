@@ -4,6 +4,7 @@ import Lobby from "./components/Lobby";
 import Board from "./components/Board";
 import EndScreen from "./components/EndScreen";
 import Landing from "./components/Landing";
+import MapSelect from "./components/MapSelect";
 
 function readRoomFromUrl(): string | null {
   const params = new URLSearchParams(window.location.search);
@@ -19,6 +20,7 @@ function randomRoomCode(): string {
 
 export default function App() {
   const [roomCode, setRoomCode] = useState<string | null>(() => readRoomFromUrl());
+  const [showMapSelect, setShowMapSelect] = useState(false);
 
   useEffect(() => {
     if (!roomCode) return;
@@ -30,9 +32,12 @@ export default function App() {
   }, [roomCode]);
 
   if (!roomCode) {
+    if (showMapSelect) {
+      return <MapSelect onConfirm={() => setRoomCode(randomRoomCode())} onBack={() => setShowMapSelect(false)} />;
+    }
     return (
       <Landing
-        onHost={() => setRoomCode(randomRoomCode())}
+        onHost={() => setShowMapSelect(true)}
         onJoin={(code) => setRoomCode(code.toUpperCase())}
       />
     );

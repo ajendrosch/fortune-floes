@@ -16,7 +16,9 @@ export default function ShopDialog({
   const square = squareAt(decision.squareId);
   const shop = state.shops[decision.squareId];
   const me = state.players.find((p) => p.id === playerId);
+  const myShops = Object.values(state.shops).filter((sh) => sh.ownerId === playerId);
   const [investAmount, setInvestAmount] = useState(100);
+  const [investTarget, setInvestTarget] = useState(decision.squareId);
   if (!shop || !me) return null;
 
   if (decision.kind === "buy") {
@@ -38,15 +40,27 @@ export default function ShopDialog({
     );
   }
 
-  const room = shop.maxCapital - shop.invested;
+  const targetShop = state.shops[investTarget] ?? shop;
+  const targetSquare = squareAt(investTarget);
+  const room = targetShop.maxCapital - targetShop.invested;
   const maxInvest = Math.max(0, Math.min(900, room, me.cash));
   return (
     <div className="modal-backdrop">
       <div className="modal">
-        <h2>🏪 {square.label}</h2>
-        <p>Invest to grow this shop's value and toll price.</p>
+        <h2>🏪 Invest</h2>
+        <p>You can invest in any of your shops, not just {square.label}.</p>
+        <label className="invest-target-label">
+          Which shop?
+          <select value={investTarget} onChange={(e) => setInvestTarget(Number(e.target.value))}>
+            {myShops.map((sh) => (
+              <option key={sh.squareId} value={sh.squareId}>
+                {squareAt(sh.squareId).label} ({sh.squareId === decision.squareId ? "here" : "elsewhere"})
+              </option>
+            ))}
+          </select>
+        </label>
         <p className="hint">
-          Current value: {shop.value} — room to grow: {room}
+          {targetSquare.label} — current value: {targetShop.value} — room to grow: {room}
         </p>
         <input
           type="range"
@@ -58,11 +72,13 @@ export default function ShopDialog({
         />
         <p>{investAmount} coins</p>
         <div className="modal-actions">
-          <button onClick={() => send({ type: "INVEST_SHOP", accept: false, amount: 0 })}>Skip</button>
+          <button onClick={() => send({ type: "INVEST_SHOP", accept: false, squareId: investTarget, amount: 0 })}>
+            Skip
+          </button>
           <button
             className="primary"
             disabled={investAmount <= 0}
-            onClick={() => send({ type: "INVEST_SHOP", accept: true, amount: investAmount })}
+            onClick={() => send({ type: "INVEST_SHOP", accept: true, squareId: investTarget, amount: investAmount })}
           >
             Invest {investAmount}
           </button>

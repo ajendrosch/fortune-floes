@@ -9,7 +9,7 @@ import ShopDialog from "./ShopDialog";
 import DebtDialog from "./DebtDialog";
 import StockMarketPanel from "./StockMarketPanel";
 import TradePanel from "./TradePanel";
-import PenguinGlyph from "./PenguinGlyph";
+import BoardToken from "./BoardToken";
 
 const SQUARE_ICON: Record<string, string> = {
   bank: "🏦",
@@ -110,7 +110,7 @@ export default function Board({
                 </text>
                 {shop && (
                   <text x={x} y={y - TILE / 2 + 9.3} textAnchor="middle" fontSize={1.6} className="square-price">
-                    💰{shop.price}
+                    {shop.ownerId ? `toll ${shop.price}` : `buy ${shop.value}`}
                   </text>
                 )}
               </g>
@@ -122,22 +122,19 @@ export default function Board({
             .sort((a, b) => Number(a.id === playerId) - Number(b.id === playerId))
             .map((p) => {
               const originalIndex = state.players.findIndex((pp) => pp.id === p.id);
-              const sq = BOARD[((p.position % BOARD_LENGTH) + BOARD_LENGTH) % BOARD_LENGTH];
-              const center = tileCenter(sq);
               const { dx, dy } = tokenOffsets(state.players.length, originalIndex);
               const color = CHARACTERS.find((c) => c.id === p.characterId)?.color ?? "#333";
-              const isMe = p.id === playerId;
               return (
-                <g
+                <BoardToken
                   key={p.id}
-                  className={`token${isMe ? " token-me" : ""}`}
-                  style={{ transform: `translate(${center.x + dx}px, ${center.y + dy}px)`, transition: "transform 0.5s ease" }}
-                >
-                  {isMe && <circle r={3.6} fill="none" stroke="#fde047" strokeWidth={0.8} />}
-                  <g transform="scale(0.45)">
-                    <PenguinGlyph color={color} faded={p.bankrupt} />
-                  </g>
-                </g>
+                  position={p.position}
+                  color={color}
+                  isMe={p.id === playerId}
+                  bankrupt={p.bankrupt}
+                  offsetDx={dx}
+                  offsetDy={dy}
+                  tileCenter={tileCenter}
+                />
               );
             })}
         </svg>
@@ -166,7 +163,7 @@ export default function Board({
             </span>
           ))}
         </div>
-        {isMyTurn && state.turnPhase === "awaiting-roll" && <StockMarketPanel state={state} playerId={playerId} send={send} />}
+        <StockMarketPanel state={state} playerId={playerId} send={send} />
         <TradePanel state={state} playerId={playerId} send={send} />
         <div className="log-feed">
           {state.log

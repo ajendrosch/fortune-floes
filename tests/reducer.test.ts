@@ -475,12 +475,14 @@ describe("stock market", () => {
     expect(state.districtMarkets[0].holders["p1"]).toBe(Math.min(affordable, MAX_SHARES_PER_TRANSACTION));
   });
 
-  it("only allows stock trades on your own turn, before rolling", () => {
+  it("lets any connected player trade stocks at any time, not just the current player", () => {
     let state = createInitialState(1);
-    state = joinTwoPlayers(state);
-    const before = state;
-    const result = applyAction(state, "p2", { type: "BUY_STOCK", district: 0, shares: 1 });
-    expect(result).toBe(before);
+    state = joinTwoPlayers(state); // p1 is current; p2 is not
+    const price = state.districtMarkets[0].sharePrice;
+    state = applyAction(state, "p2", { type: "BUY_STOCK", district: 0, shares: 2 });
+    const p2 = state.players.find((p) => p.id === "p2")!;
+    expect(p2.cash).toBe(STARTING_CASH - 2 * price);
+    expect(state.districtMarkets[0].holders["p2"]).toBe(2);
   });
 
   it("counts stock holdings toward net worth", () => {
@@ -504,7 +506,7 @@ describe("stock market", () => {
       turnPhase: "awaiting-shop-decision",
       pendingDecision: { squareId: 1, kind: "invest" },
     };
-    state = applyAction(state, "p1", { type: "INVEST_SHOP", accept: true, amount: 900 });
+    state = applyAction(state, "p1", { type: "INVEST_SHOP", accept: true, squareId: 1, amount: 900 });
     const priceAfter = state.districtMarkets[squareAt(1).district].sharePrice;
     expect(priceAfter).toBeGreaterThan(priceBefore);
   });
