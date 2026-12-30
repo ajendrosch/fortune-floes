@@ -59,3 +59,46 @@ export function cardById(id: string): CardDefinition {
   if (!card) throw new Error(`Unknown card id: ${id}`);
   return card;
 }
+
+/** Plain-language description of what a card actually does, shown alongside its flavor text
+ * so it's always clear what kind of card you drew, not just a themed name/sentence. */
+export function describeEffect(effect: CardEffect): string {
+  switch (effect.kind) {
+    case "MOVE_AGAIN":
+      return "Roll the die again and move forward.";
+    case "MOVE_FORWARD":
+      return `Move forward ${effect.squares} more ${effect.squares === 1 ? "square" : "squares"}.`;
+    case "TELEPORT_TO_BANK":
+      return "Warp straight to the bank.";
+    case "SHOP_VALUE_PERCENT":
+      return effect.percent >= 0
+        ? `All your shops grow by ${effect.percent}%.`
+        : `All your shops shrink by ${Math.abs(effect.percent)}%.`;
+    case "GAIN_FROM_BANK_TIMES_ROLL":
+      return `Roll the die and gain roll × ${effect.multiplier} coins from the bank.`;
+    case "GAIN_FLAT":
+      return `Gain ${effect.amount} coins.`;
+    case "PAY_FLAT":
+      return `Pay ${effect.amount} coins.`;
+    case "GAIN_FROM_EACH_PLAYER":
+      return `Every other player pays you ${effect.amount} coins.`;
+    case "PAY_EACH_PLAYER":
+      return `You pay every other player ${effect.amount} coins.`;
+    case "GAIN_PER_SHOP":
+      return `Gain ${effect.amount} coins for each shop you own.`;
+    case "GAIN_RANDOM_SUIT_OR_CASH":
+      return `Gain a random trade token (or ${effect.cashIfFull} coins if you already have all four).`;
+    case "LOSE_ALL_SUITS":
+      return "Lose every trade token you're holding.";
+    case "GAIN_ALL_SUITS":
+      return "Gain all four trade tokens at once.";
+    case "SWAP_WITH_RANDOM_PLAYER":
+      return "Swap board positions with a random other player.";
+    case "CLOSE_OWN_SHOPS_ONE_ROUND":
+      return "All your shops close for one round (no tolls collected).";
+    case "RICHEST_PAYS_YOU_PERCENT":
+      return `The richest player pays you ${effect.percent}% of their cash.`;
+    case "PAY_LAST_PLACE_PERCENT":
+      return `You pay the last-place player ${effect.percent}% of your cash.`;
+  }
+}

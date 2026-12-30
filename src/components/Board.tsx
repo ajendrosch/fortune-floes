@@ -66,6 +66,8 @@ export default function Board({
 }) {
   const currentPlayer = state.players[state.currentPlayerIndex];
   const isMyTurn = currentPlayer?.id === playerId;
+  const me = state.players.find((p) => p.id === playerId);
+  const myLabel = me ? BOARD[((me.position % BOARD_LENGTH) + BOARD_LENGTH) % BOARD_LENGTH].label : "";
   const [dismissedCardKey, setDismissedCardKey] = useState<string | null>(null);
   const cardKey = state.lastCardDraw ? `${state.lastCardDraw.cardId}:${state.log.length}` : null;
   const showCardModal = cardKey !== null && cardKey !== dismissedCardKey;
@@ -123,24 +125,30 @@ export default function Board({
             );
           })}
 
-          {state.players.map((p, i) => {
-            const sq = BOARD[((p.position % BOARD_LENGTH) + BOARD_LENGTH) % BOARD_LENGTH];
-            const center = tileCenter(sq);
-            const { dx, dy } = tokenOffsets(state.players.length, i);
-            const color = CHARACTERS.find((c) => c.id === p.characterId)?.color ?? "#333";
-            return (
-              <g
-                key={p.id}
-                className="token"
-                style={{ transform: `translate(${center.x + dx}px, ${center.y + dy}px)`, transition: "transform 0.5s ease" }}
-              >
-                <circle r={2.6} fill={color} stroke="#fff" strokeWidth={0.5} opacity={p.bankrupt ? 0.3 : 1} />
-                <text y={0.9} textAnchor="middle" fontSize={2.8}>
-                  🐧
-                </text>
-              </g>
-            );
-          })}
+          {[...state.players]
+            // Render the viewing player's own token last so it always sits on top of the others.
+            .sort((a, b) => Number(a.id === playerId) - Number(b.id === playerId))
+            .map((p) => {
+              const originalIndex = state.players.findIndex((pp) => pp.id === p.id);
+              const sq = BOARD[((p.position % BOARD_LENGTH) + BOARD_LENGTH) % BOARD_LENGTH];
+              const center = tileCenter(sq);
+              const { dx, dy } = tokenOffsets(state.players.length, originalIndex);
+              const color = CHARACTERS.find((c) => c.id === p.characterId)?.color ?? "#333";
+              const isMe = p.id === playerId;
+              return (
+                <g
+                  key={p.id}
+                  className={`token${isMe ? " token-me" : ""}`}
+                  style={{ transform: `translate(${center.x + dx}px, ${center.y + dy}px)`, transition: "transform 0.5s ease" }}
+                >
+                  {isMe && <circle r={3.6} fill="none" stroke="#fde047" strokeWidth={0.8} />}
+                  <circle r={2.6} fill={color} stroke="#fff" strokeWidth={0.5} opacity={p.bankrupt ? 0.3 : 1} />
+                  <text y={0.9} textAnchor="middle" fontSize={2.8}>
+                    🐧
+                  </text>
+                </g>
+              );
+            })}
         </svg>
       </div>
 
@@ -150,6 +158,11 @@ export default function Board({
           {currentPlayer && (
             <p className="turn-indicator">
               {isMyTurn ? "Your turn!" : `${currentPlayer.name}'s turn`}
+            </p>
+          )}
+          {me && (
+            <p className="my-position">
+              📍 You're on: <strong>{myLabel}</strong>
             </p>
           )}
           {isMyTurn && state.turnPhase === "awaiting-roll" && <DicePanel send={send} lastRoll={state.lastRoll} />}

@@ -213,6 +213,15 @@ input {
   font-size: 1.1rem;
 }
 
+.my-position {
+  font-size: 0.9rem;
+  color: var(--navy);
+  background: var(--ice);
+  border-radius: 8px;
+  padding: 0.35rem 0.6rem;
+  display: inline-block;
+}
+
 .dice-panel {
   display: flex;
   flex-direction: column;
@@ -282,6 +291,21 @@ input {
 
 .debt-modal h2 {
   color: #b91c1c;
+}
+
+.card-effect {
+  font-weight: 700;
+  font-size: 1.05rem;
+  color: var(--navy);
+  background: var(--ice);
+  border-radius: 8px;
+  padding: 0.5rem 0.7rem;
+}
+
+.card-flavor {
+  color: #6b7f93;
+  font-style: italic;
+  font-size: 0.9rem;
 }
 
 .debt-shop-list {
