@@ -149,6 +149,27 @@ describe("shops", () => {
     expect(pairMultiplier).toBeGreaterThan(soloMultiplier);
   });
 
+  it("re-prices every shop a player already owns in a district when they buy another one there, not just the new one", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    // Squares 1 and 2 are both in district 0 per the board layout.
+    expect(squareAt(1).district).toBe(squareAt(2).district);
+    state = {
+      ...state,
+      shops: { ...state.shops, 1: { ...state.shops[1], ownerId: "p1" } },
+    };
+    state = recalcShopPricing(state, 1);
+    const priceWithOneShop = state.shops[1].price;
+
+    // Now simulate buying square 2 via the real BUY_SHOP action.
+    state = { ...state, turnPhase: "awaiting-shop-decision", pendingDecision: { squareId: 2, kind: "buy" } };
+    state = applyAction(state, "p1", { type: "BUY_SHOP", accept: true });
+
+    // Square 1 — bought first and never touched again directly — must still reflect the
+    // new, bigger two-shops-in-this-district bonus, not its stale one-shop price.
+    expect(state.shops[1].price).toBeGreaterThan(priceWithOneShop);
+  });
+
   it("recalculates price and max capital proportionally to invested capital", () => {
     let state = createInitialState(1);
     state = joinTwoPlayers(state);

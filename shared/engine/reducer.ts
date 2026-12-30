@@ -100,6 +100,8 @@ function executeShopSale(state: GameState, playerId: string, squareId: number): 
     price: square.shopDefaults!.basePrice,
     maxCapital: square.shopDefaults!.maxCapital,
   }));
+  // The seller's remaining shops in this district just lost a neighbour — their bonus shrinks too.
+  s = recalcDistrictPricing(s, playerId, square.district);
   return pushLog(s, `${player.name} sells ${square.label} back to the bank for ${saleValue} coins.`);
 }
 
@@ -182,6 +184,19 @@ function recalcShopPricing(state: GameState, squareId: number): GameState {
     price: Math.round(square.shopDefaults!.basePrice * (baseValue / square.shopDefaults!.baseValue) * mult),
     maxCapital: Math.round(square.shopDefaults!.maxCapital * mult),
   }));
+}
+
+/** Whenever a player's shop count *within a district* changes (buying or selling a shop
+ * there), every other shop they own in that same district needs its bonus re-applied too —
+ * not just the one that was just bought/sold. */
+function recalcDistrictPricing(state: GameState, playerId: string, district: number): GameState {
+  let s = state;
+  for (const sq of shopSquaresInDistrict(district)) {
+    if (s.shops[sq.id]?.ownerId === playerId) {
+      s = recalcShopPricing(s, sq.id);
+    }
+  }
+  return s;
 }
 
 function endTurnAndAdvance(state: GameState): GameState {
@@ -494,7 +509,7 @@ export function applyAction(state: GameState, playerId: string, action: ClientAc
     if (action.accept && shop && player.cash >= shop.value) {
       s = updatePlayer(s, playerId, (p) => ({ ...p, cash: p.cash - shop.value }));
       s = updateShop(s, squareId, (sh) => ({ ...sh, ownerId: playerId }));
-      s = recalcShopPricing(s, squareId);
+      s = recalcDistrictPricing(s, playerId, square.district);
       s = pushLog(s, `${player.name} bought ${square.label} for ${shop.value} coins.`);
     }
     s = { ...s, turnPhase: "turn-end", pendingDecision: null };
