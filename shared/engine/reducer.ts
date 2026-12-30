@@ -1,4 +1,4 @@
-import { BOARD, BOARD_LENGTH, squareAt } from "./board";
+import { BOARD, BOARD_LENGTH, shopSquaresInDistrict, squareAt } from "./board";
 import { CARDS, type CardDefinition } from "./cards";
 import { computeSalary } from "./salary";
 import { nextRandom, pickIndex, rollDie } from "./rng";
@@ -157,28 +157,17 @@ function resolveCashState(state: GameState, playerId: string): GameState {
   return s;
 }
 
+const DISTRICT_DOMINATION_BONUS = 1.5;
+
+/** Shops in the same colour-coded district boost each other — the more of a district a
+ * player owns, the bigger the boost, with a large extra bonus for owning every shop in it. */
 function connectionMultiplier(state: GameState, playerId: string, squareId: number): number {
-  // Count consecutive owned shop squares (by board order) adjacent to this one.
-  let count = 1;
-  let i = squareId - 1;
-  while (true) {
-    const sq = squareAt(i);
-    const shop = state.shops[sq.id];
-    if (sq.type === "shop" && shop && shop.ownerId === playerId) {
-      count++;
-      i--;
-    } else break;
-  }
-  i = squareId + 1;
-  while (true) {
-    const sq = squareAt(i);
-    const shop = state.shops[sq.id];
-    if (sq.type === "shop" && shop && shop.ownerId === playerId) {
-      count++;
-      i++;
-    } else break;
-  }
-  return 1 + (count - 1) * CONNECTION_BONUS_PER_SHOP;
+  const square = squareAt(squareId);
+  const districtShops = shopSquaresInDistrict(square.district);
+  const ownedInDistrict = districtShops.filter((sq) => state.shops[sq.id]?.ownerId === playerId).length;
+  const base = 1 + (ownedInDistrict - 1) * CONNECTION_BONUS_PER_SHOP;
+  const fullyOwned = ownedInDistrict > 0 && ownedInDistrict === districtShops.length;
+  return fullyOwned ? base * DISTRICT_DOMINATION_BONUS : base;
 }
 
 function recalcShopPricing(state: GameState, squareId: number): GameState {

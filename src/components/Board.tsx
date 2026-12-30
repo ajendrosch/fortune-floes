@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BOARD, BOARD_LENGTH } from "@shared/engine/board";
+import { BOARD, BOARD_LENGTH, DISTRICT_COLORS, DISTRICT_LIGHT_COLORS, DISTRICT_NAMES } from "@shared/engine/board";
 import { CHARACTERS } from "@shared/content/characters";
 import type { ClientAction, GameState, StaticSquare } from "@shared/engine/types";
 import PlayerHud from "./PlayerHud";
@@ -24,28 +24,16 @@ const SQUARE_FILL: Record<string, string> = {
 
 const PADDING = 8;
 const USABLE = 100 - PADDING * 2;
-const TILE = (USABLE / 7) * 0.84;
+const TILE = (USABLE / 7) * 0.92;
 
 function tileCenter(sq: StaticSquare): { x: number; y: number } {
   return { x: PADDING + sq.pos.x * USABLE, y: PADDING + sq.pos.y * USABLE };
 }
 
-/** Greedily wraps a label into at most two short lines so text never spills out of a tile. */
-function wrapLabel(label: string): string[] {
-  const words = label.split(" ");
-  if (words.length === 1) return [label];
-  let line1 = "";
-  let i = 0;
-  while (i < words.length && (line1 + words[i]).length <= 9) {
-    line1 += (line1 ? " " : "") + words[i];
-    i++;
-  }
-  if (i === 0) {
-    line1 = words[0];
-    i = 1;
-  }
-  const line2 = words.slice(i).join(" ");
-  return line2 ? [line1, line2] : [line1];
+/** Keeps every tile's name to one short line (with the full name in a hover tooltip) so it
+ * never collides with the price line below it, regardless of how long the real name is. */
+function shortLabel(label: string, max = 11): string {
+  return label.length <= max ? label : `${label.slice(0, max - 1)}…`;
 }
 
 function tokenOffsets(count: number, index: number): { dx: number; dy: number } {
@@ -89,38 +77,39 @@ export default function Board({
           {BOARD.map((sq) => {
             const { x, y } = tileCenter(sq);
             const shop = state.shops[sq.id];
-            const ownerColor = shop?.ownerId
-              ? CHARACTERS.find((c) => c.id === state.players.find((p) => p.id === shop.ownerId)?.characterId)?.color
+            const ownerCharacter = shop?.ownerId
+              ? CHARACTERS.find((c) => c.id === state.players.find((p) => p.id === shop.ownerId)?.characterId)
               : undefined;
             const isCurrentSquare = currentPlayer && currentPlayer.position === sq.id;
-            const lines = wrapLabel(sq.label);
+            const fill = sq.type === "shop" ? DISTRICT_LIGHT_COLORS[sq.district] : SQUARE_FILL[sq.type];
+            const districtBorder = sq.type === "shop" ? DISTRICT_COLORS[sq.district] : "#90b8d8";
             return (
               <g key={sq.id} className={`square square-${sq.type}${isCurrentSquare ? " square-active" : ""}`}>
+                <title>{sq.label}</title>
                 <rect
                   x={x - TILE / 2}
                   y={y - TILE / 2}
                   width={TILE}
                   height={TILE}
                   rx={2.2}
-                  fill={SQUARE_FILL[sq.type]}
-                  stroke={ownerColor ?? "#90b8d8"}
-                  strokeWidth={ownerColor ? 1.4 : 0.5}
+                  fill={fill}
+                  stroke={districtBorder}
+                  strokeWidth={1.1}
                 />
-                <text x={x} y={y - TILE / 2 + 5} textAnchor="middle" fontSize={4.6}>
+                {ownerCharacter && (
+                  <circle cx={x - TILE / 2 + 1.6} cy={y - TILE / 2 + 1.6} r={1.5} fill={ownerCharacter.color} stroke="#fff" strokeWidth={0.3} />
+                )}
+                <text x={x} y={y - TILE / 2 + 3.6} textAnchor="middle" fontSize={3.6}>
                   {SQUARE_ICON[sq.type]}
                 </text>
-                {lines.map((line, li) => (
-                  <text
-                    key={li}
-                    x={x}
-                    y={y - TILE / 2 + 8.6 + li * 2.3}
-                    textAnchor="middle"
-                    fontSize={1.85}
-                    className="square-label"
-                  >
-                    {line}
+                <text x={x} y={y - TILE / 2 + 6.9} textAnchor="middle" fontSize={1.6} className="square-label">
+                  {shortLabel(sq.label)}
+                </text>
+                {shop && (
+                  <text x={x} y={y - TILE / 2 + 9.3} textAnchor="middle" fontSize={1.6} className="square-price">
+                    💰{shop.price}
                   </text>
-                ))}
+                )}
               </g>
             );
           })}
@@ -166,6 +155,14 @@ export default function Board({
             </p>
           )}
           {isMyTurn && state.turnPhase === "awaiting-roll" && <DicePanel send={send} lastRoll={state.lastRoll} />}
+        </div>
+        <div className="district-legend">
+          {DISTRICT_NAMES.map((name, i) => (
+            <span key={name}>
+              <span className="district-swatch" style={{ background: DISTRICT_COLORS[i] }} />
+              {name}
+            </span>
+          ))}
         </div>
         <div className="log-feed">
           {state.log

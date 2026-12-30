@@ -20,6 +20,10 @@ export interface StaticSquare {
   /** Render position on the SVG board (0..1 normalized) */
   pos: { x: number; y: number };
   label: string;
+  /** Which of the 4 colour-coded districts this square belongs to (0-3) — owning every
+   * shop in a district gives a bonus, and the colour makes it obvious at a glance which
+   * shops are grouped together. */
+  district: number;
 }
 
 export interface ShopState {

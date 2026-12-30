@@ -77,6 +77,24 @@ function perimeterCoord(index: number, n: number): { col: number; row: number } 
 
 const GRID_SIZE = 8; // 4 * (8 - 1) = 28 perimeter cells, matching blueprint.length
 
+/** Every square belongs to one of 4 districts, one per side of the board (bottom, left,
+ * top, right) — the same four ranges used by perimeterCoord above. */
+function districtForIndex(index: number, n: number): number {
+  const sideLength = n;
+  const edgeLength = n - 2;
+  let i = index;
+  if (i < sideLength) return 0;
+  i -= sideLength;
+  if (i < edgeLength) return 1;
+  i -= edgeLength;
+  if (i < sideLength) return 2;
+  return 3;
+}
+
+export const DISTRICT_NAMES = ["Harbourside", "Icewest", "Frostridge", "Eastpier"];
+export const DISTRICT_COLORS = ["#f59e0b", "#14b8a6", "#f43f5e", "#8b5cf6"];
+export const DISTRICT_LIGHT_COLORS = ["#fef3c7", "#ccfbf1", "#ffe4e6", "#ede9fe"];
+
 export const BOARD: StaticSquare[] = blueprint.map((b, i) => {
   const { col, row } = perimeterCoord(i, GRID_SIZE);
   const pos = {
@@ -89,6 +107,7 @@ export const BOARD: StaticSquare[] = blueprint.map((b, i) => {
     suit: b.suit,
     label: b.label,
     pos,
+    district: districtForIndex(i, GRID_SIZE),
     shopDefaults: b.type === "shop" ? makeShopDefaults(i, blueprint.length) : undefined,
   };
   return square;
@@ -98,4 +117,8 @@ export const BOARD_LENGTH = BOARD.length;
 
 export function squareAt(id: number): StaticSquare {
   return BOARD[((id % BOARD_LENGTH) + BOARD_LENGTH) % BOARD_LENGTH];
+}
+
+export function shopSquaresInDistrict(district: number): StaticSquare[] {
+  return BOARD.filter((sq) => sq.type === "shop" && sq.district === district);
 }
