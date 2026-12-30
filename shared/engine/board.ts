@@ -1,7 +1,9 @@
 import type { StaticSquare, SuitToken } from "./types";
 
 // A single original board for v1: a loop of ice floes around a small harbour town.
-// Layout is a simple ring so the SVG renderer can place squares on a circle.
+// Squares are laid out as the border cells of an 8x8 grid (classic board-game "ring"
+// layout, like a Monopoly board) so every tile is upright, evenly spaced, and easy to
+// read — rather than scattered around a circle with text at odd angles.
 
 type Blueprint = { type: StaticSquare["type"]; suit?: SuitToken; label: string };
 
@@ -44,12 +46,42 @@ function makeShopDefaults(index: number, total: number) {
   return { baseValue, basePrice, maxCapital };
 }
 
+/**
+ * Maps a board index to (col, row) on the border of an `n x n` grid, walking
+ * clockwise starting at the bottom-right corner: bottom row (right→left), left
+ * column (bottom→top), top row (left→right), right column (top→bottom).
+ * For n=8 this covers exactly 4*(8-1) = 28 cells — our full board length.
+ */
+function perimeterCoord(index: number, n: number): { col: number; row: number } {
+  const sideLength = n; // bottom/top rows include both corners
+  const edgeLength = n - 2; // left/right columns exclude the corners (already counted)
+  let i = index;
+
+  if (i < sideLength) {
+    return { col: n - 1 - i, row: n - 1 };
+  }
+  i -= sideLength;
+
+  if (i < edgeLength) {
+    return { col: 0, row: n - 2 - i };
+  }
+  i -= edgeLength;
+
+  if (i < sideLength) {
+    return { col: i, row: 0 };
+  }
+  i -= sideLength;
+
+  return { col: n - 1, row: i + 1 };
+}
+
+const GRID_SIZE = 8; // 4 * (8 - 1) = 28 perimeter cells, matching blueprint.length
+
 export const BOARD: StaticSquare[] = blueprint.map((b, i) => {
-  const angle = (i / blueprint.length) * Math.PI * 2 - Math.PI / 2;
-  const radius = 0.42;
+  const { col, row } = perimeterCoord(i, GRID_SIZE);
   const pos = {
-    x: 0.5 + Math.cos(angle) * radius,
-    y: 0.5 + Math.sin(angle) * radius,
+    x: col / (GRID_SIZE - 1),
+    y: row / (GRID_SIZE - 1),
   };
   const square: StaticSquare = {
     id: i,

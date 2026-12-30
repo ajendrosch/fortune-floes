@@ -70,6 +70,12 @@ function updateShop(state: GameState, squareId: number, fn: (s: ShopState) => Sh
   return { ...state, shops: { ...state.shops, [squareId]: fn(shop) } };
 }
 
+/** Deducts cash but never lets it go negative — a player's safety net is their net worth
+ * (cash + shop/stock value), not raw cash, so bankruptcy is checked separately afterwards. */
+function debitCash(state: GameState, playerId: string, amount: number): GameState {
+  return updatePlayer(state, playerId, (p) => ({ ...p, cash: Math.max(0, p.cash - amount) }));
+}
+
 function connectionMultiplier(state: GameState, playerId: string, squareId: number): number {
   // Count consecutive owned shop squares (by board order) adjacent to this one.
   let count = 1;
@@ -191,14 +197,15 @@ function applyCard(state: GameState, playerId: string, card: CardDefinition): Ga
       s = updatePlayer(s, playerId, (p) => ({ ...p, cash: p.cash + effect.amount }));
       break;
     case "PAY_FLAT":
-      s = updatePlayer(s, playerId, (p) => ({ ...p, cash: p.cash - effect.amount }));
+      s = debitCash(s, playerId, effect.amount);
       s = checkBankruptcy(s, playerId);
       break;
     case "GAIN_FROM_EACH_PLAYER": {
       for (const other of s.players) {
         if (other.id === playerId || other.bankrupt) continue;
-        s = updatePlayer(s, other.id, (p) => ({ ...p, cash: p.cash - effect.amount }));
-        s = updatePlayer(s, playerId, (p) => ({ ...p, cash: p.cash + effect.amount }));
+        const paid = Math.min(effect.amount, other.cash);
+        s = debitCash(s, other.id, paid);
+        s = updatePlayer(s, playerId, (p) => ({ ...p, cash: p.cash + paid }));
         s = checkBankruptcy(s, other.id);
       }
       break;
@@ -206,8 +213,9 @@ function applyCard(state: GameState, playerId: string, card: CardDefinition): Ga
     case "PAY_EACH_PLAYER": {
       for (const other of s.players) {
         if (other.id === playerId || other.bankrupt) continue;
-        s = updatePlayer(s, playerId, (p) => ({ ...p, cash: p.cash - effect.amount }));
-        s = updatePlayer(s, other.id, (p) => ({ ...p, cash: p.cash + effect.amount }));
+        const paid = Math.min(effect.amount, player().cash);
+        s = debitCash(s, playerId, paid);
+        s = updatePlayer(s, other.id, (p) => ({ ...p, cash: p.cash + paid }));
       }
       s = checkBankruptcy(s, playerId);
       break;
@@ -255,8 +263,8 @@ function applyCard(state: GameState, playerId: string, card: CardDefinition): Ga
     case "RICHEST_PAYS_YOU_PERCENT": {
       const richest = [...s.players].filter((p) => !p.bankrupt).sort((a, b) => netWorth(s, b) - netWorth(s, a))[0];
       if (richest && richest.id !== playerId) {
-        const amount = Math.round(richest.cash * (effect.percent / 100));
-        s = updatePlayer(s, richest.id, (p) => ({ ...p, cash: p.cash - amount }));
+        const amount = Math.max(0, Math.round(richest.cash * (effect.percent / 100)));
+        s = debitCash(s, richest.id, amount);
         s = updatePlayer(s, playerId, (p) => ({ ...p, cash: p.cash + amount }));
         s = checkBankruptcy(s, richest.id);
       }
@@ -265,8 +273,8 @@ function applyCard(state: GameState, playerId: string, card: CardDefinition): Ga
     case "PAY_LAST_PLACE_PERCENT": {
       const last = [...s.players].filter((p) => !p.bankrupt).sort((a, b) => netWorth(s, a) - netWorth(s, b))[0];
       if (last && last.id !== playerId) {
-        const amount = Math.round(player().cash * (effect.percent / 100));
-        s = updatePlayer(s, playerId, (p) => ({ ...p, cash: p.cash - amount }));
+        const amount = Math.max(0, Math.round(player().cash * (effect.percent / 100)));
+        s = debitCash(s, playerId, amount);
         s = updatePlayer(s, last.id, (p) => ({ ...p, cash: p.cash + amount }));
         s = checkBankruptcy(s, playerId);
       }
@@ -355,7 +363,7 @@ function resolveLanding(state: GameState, playerId: string, squareId: number): G
     }
     const owner = s.players.find((p) => p.id === shop.ownerId);
     if (owner && !owner.shopsClosedForOneRound) {
-      s = updatePlayer(s, playerId, (p) => ({ ...p, cash: p.cash - shop.price }));
+      s = debitCash(s, playerId, shop.price);
       s = updatePlayer(s, shop.ownerId, (p) => ({ ...p, cash: p.cash + shop.price }));
       s = pushLog(s, `${player.name} paid ${shop.price} coins to shop at ${square.label} (owned by ${owner.name}).`);
       s = checkBankruptcy(s, playerId);

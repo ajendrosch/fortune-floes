@@ -1,7 +1,9 @@
 import PartySocket from "partysocket";
 import type { ClientAction, GameState } from "@shared/engine/types";
 
-const PARTYKIT_HOST = import.meta.env.VITE_PARTYKIT_HOST ?? "localhost:1999";
+// Falls back to whatever host the page itself was loaded from (so it works the same
+// over localhost, a LAN IP, or a deployed domain) unless an explicit host is configured.
+const PARTYKIT_HOST = import.meta.env.VITE_PARTYKIT_HOST ?? `${window.location.hostname}:1999`;
 
 export type ServerMessage =
   | { type: "state"; state: GameState }
