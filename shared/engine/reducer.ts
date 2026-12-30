@@ -1,4 +1,4 @@
-import { BOARD, BOARD_LENGTH, shopSquaresInDistrict, squareAt } from "./board";
+import { BOARD, BOARD_LENGTH, DISTRICT_NAMES, shopSquaresInDistrict, squareAt } from "./board";
 import { CARDS, type CardDefinition } from "./cards";
 import { computeSalary } from "./salary";
 import { nextRandom, pickIndex, rollDie } from "./rng";
@@ -6,17 +6,23 @@ import {
   ALL_SUITS,
   FORCED_SALE_FRACTION,
   type ClientAction,
+  type DistrictMarket,
   type GameState,
   type LogEntry,
   type PlayerState,
   type ShopState,
   netWorth,
+  stockHoldingsValue,
 } from "./types";
 
 export const STARTING_CASH = 1500;
 export const DEFAULT_TARGET_NET_WORTH = 10000;
 export const MAX_PLAYERS = 4;
 export const INVEST_STEP = 100;
+export const DISTRICT_COUNT = 4;
+export const BASE_SHARE_PRICE = 20;
+export const SHARE_PRICE_PER_DISTRICT_VALUE = 0.05;
+export const MAX_SHARES_PER_TRANSACTION = 50;
 const CONNECTION_BONUS_PER_SHOP = 0.08;
 
 export function createInitialState(seed: number): GameState {
@@ -33,11 +39,19 @@ export function createInitialState(seed: number): GameState {
       };
     }
   }
+  const districtMarkets: DistrictMarket[] = Array.from({ length: DISTRICT_COUNT }, (_, district) => ({
+    district,
+    sharePrice: BASE_SHARE_PRICE,
+    holders: {},
+  }));
   return {
     phase: "lobby",
     settings: { targetNetWorth: DEFAULT_TARGET_NET_WORTH, maxPlayers: MAX_PLAYERS },
     players: [],
     shops,
+    districtMarkets,
+    pendingTrade: null,
+    nextTradeId: 1,
     currentPlayerIndex: 0,
     turnPhase: "awaiting-roll",
     lastRoll: null,
@@ -102,6 +116,9 @@ function executeShopSale(state: GameState, playerId: string, squareId: number): 
   }));
   // The seller's remaining shops in this district just lost a neighbour — their bonus shrinks too.
   s = recalcDistrictPricing(s, playerId, square.district);
+  // The district's total shop value just changed, which moves its stock price regardless of
+  // whether the seller has any shops left there — recalc unconditionally, not just via siblings.
+  s = recalcDistrictMarket(s, square.district);
   return pushLog(s, `${player.name} sells ${square.label} back to the bank for ${saleValue} coins.`);
 }
 
@@ -109,9 +126,11 @@ function declareBankrupt(state: GameState, playerId: string): GameState {
   const player = state.players.find((p) => p.id === playerId);
   if (!player || player.bankrupt) return state;
   let s = updatePlayer(state, playerId, (p) => ({ ...p, bankrupt: true, cash: 0 }));
+  const affectedDistricts = new Set<number>();
   for (const shop of ownedShops(s, playerId)) {
     const square = squareAt(shop.squareId);
     if (!square.shopDefaults) continue;
+    affectedDistricts.add(square.district);
     s = updateShop(s, shop.squareId, (sh) => ({
       ...sh,
       ownerId: null,
@@ -120,6 +139,9 @@ function declareBankrupt(state: GameState, playerId: string): GameState {
       price: square.shopDefaults!.basePrice,
       maxCapital: square.shopDefaults!.maxCapital,
     }));
+  }
+  for (const district of affectedDistricts) {
+    s = recalcDistrictMarket(s, district);
   }
   return pushLog(s, `${player.name} couldn't cover their debts even after selling everything, and has gone bankrupt.`);
 }
@@ -172,18 +194,36 @@ function connectionMultiplier(state: GameState, playerId: string, squareId: numb
   return fullyOwned ? base * DISTRICT_DOMINATION_BONUS : base;
 }
 
+function totalShopValueInDistrict(state: GameState, district: number): number {
+  return shopSquaresInDistrict(district).reduce((sum, sq) => sum + (state.shops[sq.id]?.value ?? 0), 0);
+}
+
+/** A district's stock price tracks the combined value of every shop in it — the busier and
+ * more developed a district gets (regardless of who owns what), the more its stock is worth. */
+function recalcDistrictMarket(state: GameState, district: number): GameState {
+  const sharePrice = Math.max(1, Math.round(BASE_SHARE_PRICE + totalShopValueInDistrict(state, district) * SHARE_PRICE_PER_DISTRICT_VALUE));
+  return {
+    ...state,
+    districtMarkets: state.districtMarkets.map((m) => (m.district === district ? { ...m, sharePrice } : m)),
+  };
+}
+
 function recalcShopPricing(state: GameState, squareId: number): GameState {
   const shop = state.shops[squareId];
   const square = squareAt(squareId);
-  if (!shop || !square.shopDefaults || !shop.ownerId) return state;
+  if (!shop || !square.shopDefaults) return state;
+  if (!shop.ownerId) {
+    return recalcDistrictMarket(state, square.district);
+  }
   const mult = connectionMultiplier(state, shop.ownerId, squareId);
   const baseValue = square.shopDefaults.baseValue + shop.invested;
-  return updateShop(state, squareId, (s) => ({
-    ...s,
+  let s = updateShop(state, squareId, (sh) => ({
+    ...sh,
     value: Math.round(baseValue * mult),
     price: Math.round(square.shopDefaults!.basePrice * (baseValue / square.shopDefaults!.baseValue) * mult),
     maxCapital: Math.round(square.shopDefaults!.maxCapital * mult),
   }));
+  return recalcDistrictMarket(s, square.district);
 }
 
 /** Whenever a player's shop count *within a district* changes (buying or selling a shop
@@ -340,6 +380,39 @@ function applyCard(state: GameState, playerId: string, card: CardDefinition): Ga
       }
       break;
     }
+    case "MOVE_BACKWARD":
+      s = moveBackward(s, playerId, effect.squares);
+      break;
+    case "STOCK_PRICE_PERCENT_RANDOM_DISTRICT": {
+      const { index, nextSeed } = pickIndex(s.rngState, s.districtMarkets.length);
+      s = { ...s, rngState: nextSeed };
+      s = applyStockPricePercent(s, index, effect.percent);
+      break;
+    }
+    case "STOCK_PRICE_PERCENT_ALL_DISTRICTS": {
+      for (const market of s.districtMarkets) {
+        s = applyStockPricePercent(s, market.district, effect.percent);
+      }
+      break;
+    }
+    case "GAIN_RANDOM_SHARES": {
+      const { index, nextSeed } = pickIndex(s.rngState, s.districtMarkets.length);
+      s = { ...s, rngState: nextSeed };
+      s = {
+        ...s,
+        districtMarkets: s.districtMarkets.map((m) =>
+          m.district === index ? { ...m, holders: { ...m.holders, [playerId]: (m.holders[playerId] ?? 0) + effect.shares } } : m
+        ),
+      };
+      break;
+    }
+    case "GAIN_DIVIDEND_PERCENT": {
+      const dividend = Math.round(stockHoldingsValue(s, playerId) * (effect.percent / 100));
+      if (dividend > 0) {
+        s = updatePlayer(s, playerId, (p) => ({ ...p, cash: p.cash + dividend }));
+      }
+      break;
+    }
   }
   return s;
 }
@@ -362,6 +435,25 @@ function movePlayer(state: GameState, playerId: string, steps: number): GameStat
     s = pushLog(s, `${player.name} picked up ${collected.join(", ")} on the way.`);
   }
   return resolveLanding(s, playerId, to);
+}
+
+/** Unlike forward movement, moving backward doesn't pick up suit tokens along the way —
+ * it's a setback, not a scenic detour. */
+function moveBackward(state: GameState, playerId: string, steps: number): GameState {
+  let s = state;
+  const player = s.players.find((p) => p.id === playerId)!;
+  const to = ((player.position - steps) % BOARD_LENGTH + BOARD_LENGTH) % BOARD_LENGTH;
+  s = updatePlayer(s, playerId, (p) => ({ ...p, position: to }));
+  return resolveLanding(s, playerId, to);
+}
+
+function applyStockPricePercent(state: GameState, district: number, percent: number): GameState {
+  return {
+    ...state,
+    districtMarkets: state.districtMarkets.map((m) =>
+      m.district === district ? { ...m, sharePrice: Math.max(1, Math.round(m.sharePrice * (1 + percent / 100))) } : m
+    ),
+  };
 }
 
 function resolveBankLanding(state: GameState, playerId: string): GameState {
@@ -557,6 +649,102 @@ export function applyAction(state: GameState, playerId: string, action: ClientAc
       if (s.phase !== "ended") s = endTurnAndAdvance(s);
     }
     return touchCurrentPlayerClock(s);
+  }
+
+  if (action.type === "BUY_STOCK") {
+    if (!isCurrent || s.turnPhase !== "awaiting-roll") return s;
+    const market = s.districtMarkets[action.district];
+    if (!market) return s;
+    const affordable = Math.floor(player.cash / market.sharePrice);
+    const shares = Math.max(0, Math.min(MAX_SHARES_PER_TRANSACTION, affordable, Math.round(action.shares)));
+    const cost = shares * market.sharePrice;
+    if (shares <= 0) return s;
+    s = updatePlayer(s, playerId, (p) => ({ ...p, cash: p.cash - cost }));
+    s = {
+      ...s,
+      districtMarkets: s.districtMarkets.map((m) =>
+        m.district === action.district
+          ? { ...m, holders: { ...m.holders, [playerId]: (m.holders[playerId] ?? 0) + shares } }
+          : m
+      ),
+    };
+    return pushLog(s, `${player.name} buys ${shares} shares in ${DISTRICT_NAMES[action.district]} for ${cost} coins.`);
+  }
+
+  if (action.type === "SELL_STOCK") {
+    if (!isCurrent || s.turnPhase !== "awaiting-roll") return s;
+    const market = s.districtMarkets[action.district];
+    if (!market) return s;
+    const owned = market.holders[playerId] ?? 0;
+    const shares = Math.max(0, Math.min(owned, Math.round(action.shares)));
+    if (shares <= 0) return s;
+    const proceeds = shares * market.sharePrice;
+    s = updatePlayer(s, playerId, (p) => ({ ...p, cash: p.cash + proceeds }));
+    s = {
+      ...s,
+      districtMarkets: s.districtMarkets.map((m) =>
+        m.district === action.district ? { ...m, holders: { ...m.holders, [playerId]: owned - shares } } : m
+      ),
+    };
+    return pushLog(s, `${player.name} sells ${shares} shares in ${DISTRICT_NAMES[action.district]} for ${proceeds} coins.`);
+  }
+
+  if (action.type === "PROPOSE_TRADE") {
+    if (s.pendingTrade || playerId === action.toId) return s;
+    const target = s.players.find((p) => p.id === action.toId);
+    if (!target || target.bankrupt) return s;
+    if (action.offerSquareId !== null && s.shops[action.offerSquareId]?.ownerId !== playerId) return s;
+    if (action.requestSquareId !== null && s.shops[action.requestSquareId]?.ownerId !== action.toId) return s;
+    if (action.offerSquareId === null && action.requestSquareId === null) return s;
+    const trade = {
+      id: s.nextTradeId,
+      fromId: playerId,
+      toId: action.toId,
+      offerSquareId: action.offerSquareId,
+      requestSquareId: action.requestSquareId,
+      cashAdjustment: Math.round(action.cashAdjustment),
+    };
+    s = { ...s, pendingTrade: trade, nextTradeId: s.nextTradeId + 1 };
+    return pushLog(s, `${player.name} proposes a trade to ${target.name}.`);
+  }
+
+  if (action.type === "RESPOND_TRADE") {
+    const trade = s.pendingTrade;
+    if (!trade || trade.toId !== playerId) return s;
+    const fromPlayer = s.players.find((p) => p.id === trade.fromId);
+    const toPlayer = s.players.find((p) => p.id === trade.toId);
+    if (!action.accept || !fromPlayer || !toPlayer) {
+      s = { ...s, pendingTrade: null };
+      return pushLog(s, `${player.name} declines the trade.`);
+    }
+    const offerOk = trade.offerSquareId === null || s.shops[trade.offerSquareId]?.ownerId === trade.fromId;
+    const requestOk = trade.requestSquareId === null || s.shops[trade.requestSquareId]?.ownerId === trade.toId;
+    const payerId = trade.cashAdjustment >= 0 ? trade.fromId : trade.toId;
+    const payAmount = Math.abs(trade.cashAdjustment);
+    const payerCash = s.players.find((p) => p.id === payerId)!.cash;
+    if (!offerOk || !requestOk || payerCash < payAmount) {
+      s = { ...s, pendingTrade: null };
+      return pushLog(s, "The trade fell through — something changed since it was proposed.");
+    }
+    const affectedDistricts = new Set<number>();
+    if (trade.offerSquareId !== null) {
+      affectedDistricts.add(squareAt(trade.offerSquareId).district);
+      s = updateShop(s, trade.offerSquareId, (sh) => ({ ...sh, ownerId: trade.toId }));
+    }
+    if (trade.requestSquareId !== null) {
+      affectedDistricts.add(squareAt(trade.requestSquareId).district);
+      s = updateShop(s, trade.requestSquareId, (sh) => ({ ...sh, ownerId: trade.fromId }));
+    }
+    if (trade.cashAdjustment !== 0) {
+      s = updatePlayer(s, trade.fromId, (p) => ({ ...p, cash: p.cash - trade.cashAdjustment }));
+      s = updatePlayer(s, trade.toId, (p) => ({ ...p, cash: p.cash + trade.cashAdjustment }));
+    }
+    for (const district of affectedDistricts) {
+      s = recalcDistrictPricing(s, trade.fromId, district);
+      s = recalcDistrictPricing(s, trade.toId, district);
+    }
+    s = { ...s, pendingTrade: null };
+    return pushLog(s, `${fromPlayer.name} and ${toPlayer.name} complete a trade!`);
   }
 
   return s;

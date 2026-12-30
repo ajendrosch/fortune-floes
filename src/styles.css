@@ -125,6 +125,12 @@ input {
   color: #556;
 }
 
+.character-portrait {
+  width: 2.4rem;
+  height: 2.4rem;
+  align-self: center;
+}
+
 .game-shell {
   display: grid;
   grid-template-columns: 1fr;
@@ -179,6 +185,15 @@ input {
 
 .hud-name {
   font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.hud-portrait {
+  width: 1.6rem;
+  height: 1.6rem;
+  flex-shrink: 0;
 }
 
 .hud-stats {
@@ -340,6 +355,61 @@ input {
   height: 0.6rem;
   border-radius: 50%;
   display: inline-block;
+}
+
+.stock-panel,
+.trade-panel {
+  background: white;
+  border: 1px solid #d5e8f7;
+  border-radius: 10px;
+  padding: 0.6rem 0.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+}
+
+.stock-panel h4,
+.trade-panel h4 {
+  margin: 0;
+  color: var(--navy);
+}
+
+.stock-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto 3rem auto auto;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.stock-row input {
+  width: 3rem;
+  padding: 0.2rem;
+}
+
+.stock-name {
+  font-weight: 600;
+}
+
+.stock-price,
+.stock-held {
+  color: #4b6584;
+  font-size: 0.75rem;
+}
+
+.trade-panel label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.8rem;
+  color: var(--navy);
+}
+
+.trade-panel select,
+.trade-panel input {
+  padding: 0.35rem;
+  border-radius: 6px;
+  border: 1px solid #b8d8f0;
 }
 
 .debt-shop-list {

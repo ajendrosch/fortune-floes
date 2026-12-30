@@ -1,5 +1,6 @@
 import { CHARACTERS } from "@shared/content/characters";
 import { ALL_SUITS, netWorth, type GameState } from "@shared/engine/types";
+import PenguinGlyph from "./PenguinGlyph";
 
 const SUIT_ICON: Record<string, string> = {
   fish: "🐟",
@@ -20,7 +21,10 @@ export default function PlayerHud({ state, playerId }: { state: GameState; playe
             style={{ borderColor: character?.color ?? "#999" }}
           >
             <div className="hud-name">
-              🐧 {p.name} {p.bankrupt && <span className="bankrupt-tag">bankrupt</span>}
+              <svg viewBox="-9 -10 18 20" className="hud-portrait">
+                <PenguinGlyph color={character?.color ?? "#999"} faded={p.bankrupt} />
+              </svg>
+              {p.name} {p.bankrupt && <span className="bankrupt-tag">bankrupt</span>}
               {!p.connected && <span className="offline-tag">away</span>}
             </div>
             <div className="hud-stats">

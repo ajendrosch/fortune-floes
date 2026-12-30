@@ -4,6 +4,7 @@
 export type CardEffect =
   | { kind: "MOVE_AGAIN" }
   | { kind: "MOVE_FORWARD"; squares: number }
+  | { kind: "MOVE_BACKWARD"; squares: number }
   | { kind: "TELEPORT_TO_BANK" }
   | { kind: "SHOP_VALUE_PERCENT"; percent: number }
   | { kind: "GAIN_FROM_BANK_TIMES_ROLL"; multiplier: number }
@@ -18,7 +19,11 @@ export type CardEffect =
   | { kind: "SWAP_WITH_RANDOM_PLAYER" }
   | { kind: "CLOSE_OWN_SHOPS_ONE_ROUND" }
   | { kind: "RICHEST_PAYS_YOU_PERCENT"; percent: number }
-  | { kind: "PAY_LAST_PLACE_PERCENT"; percent: number };
+  | { kind: "PAY_LAST_PLACE_PERCENT"; percent: number }
+  | { kind: "STOCK_PRICE_PERCENT_RANDOM_DISTRICT"; percent: number }
+  | { kind: "STOCK_PRICE_PERCENT_ALL_DISTRICTS"; percent: number }
+  | { kind: "GAIN_RANDOM_SHARES"; shares: number }
+  | { kind: "GAIN_DIVIDEND_PERCENT"; percent: number };
 
 export interface CardDefinition {
   id: string;
@@ -52,6 +57,22 @@ export const CARDS: CardDefinition[] = [
   { id: "c22", name: "Molting Season", flavor: "Distracted by molting, you lose track of all your tokens.", effect: { kind: "LOSE_ALL_SUITS" } },
   { id: "c23", name: "Festival Grant", flavor: "The harbour festival hands every stallholder a full set of tokens!", effect: { kind: "GAIN_ALL_SUITS" } },
   { id: "c24", name: "Extra Steps", flavor: "Full of energy, you waddle a few extra squares.", effect: { kind: "MOVE_FORWARD", squares: 3 } },
+  { id: "c25", name: "Backward Current", flavor: "A current catches you off guard and pulls you back.", effect: { kind: "MOVE_BACKWARD", squares: 3 } },
+  { id: "c26", name: "Dividend Day", flavor: "Your shareholdings pay out handsomely!", effect: { kind: "GAIN_DIVIDEND_PERCENT", percent: 15 } },
+  { id: "c27", name: "Insider Tip", flavor: "A chatty gull lets slip a hot tip on the market.", effect: { kind: "GAIN_RANDOM_SHARES", shares: 5 } },
+  { id: "c28", name: "Market Rally", flavor: "Trading floor chatter sends every district's stock soaring!", effect: { kind: "STOCK_PRICE_PERCENT_ALL_DISTRICTS", percent: 15 } },
+  { id: "c29", name: "Market Crash", flavor: "A wave of panic selling rattles every district's stock!", effect: { kind: "STOCK_PRICE_PERCENT_ALL_DISTRICTS", percent: -15 } },
+  { id: "c30", name: "Speculative Bubble", flavor: "Word of a hot new district sends its stock rocketing.", effect: { kind: "STOCK_PRICE_PERCENT_RANDOM_DISTRICT", percent: 25 } },
+  { id: "c31", name: "Bubble Burst", flavor: "The hype dies down and a random district's stock deflates.", effect: { kind: "STOCK_PRICE_PERCENT_RANDOM_DISTRICT", percent: -20 } },
+  { id: "c32", name: "Lucky Haul", flavor: "Your nets come back heavier than ever!", effect: { kind: "GAIN_FLAT", amount: 220 } },
+  { id: "c33", name: "Torn Net", flavor: "Your fishing net rips and the day's catch slips away.", effect: { kind: "PAY_FLAT", amount: 90 } },
+  { id: "c34", name: "Souvenir Rush", flavor: "Tourists snap up souvenirs from every stall in town!", effect: { kind: "GAIN_FROM_EACH_PLAYER", amount: 25 } },
+  { id: "c35", name: "Blizzard Warning", flavor: "Everyone pitches in for blizzard supplies.", effect: { kind: "PAY_EACH_PLAYER", amount: 30 } },
+  { id: "c36", name: "Prize Catch", flavor: "A rare golden herring brings great fortune.", effect: { kind: "GAIN_FROM_BANK_TIMES_ROLL", multiplier: 50 } },
+  { id: "c37", name: "Sudden Thaw", flavor: "The unexpected warmth boosts every shop you run.", effect: { kind: "SHOP_VALUE_PERCENT", percent: 15 } },
+  { id: "c38", name: "Early Frost", flavor: "An early frost puts a chill on business.", effect: { kind: "SHOP_VALUE_PERCENT", percent: -12 } },
+  { id: "c39", name: "Generous Benefactor", flavor: "A mysterious benefactor settles your debts a little.", effect: { kind: "GAIN_FLAT", amount: 100 } },
+  { id: "c40", name: "Toll Booth", flavor: "A toll booth pops up out of nowhere — pay to pass!", effect: { kind: "PAY_FLAT", amount: 70 } },
 ];
 
 export function cardById(id: string): CardDefinition {
@@ -100,5 +121,19 @@ export function describeEffect(effect: CardEffect): string {
       return `The richest player pays you ${effect.percent}% of their cash.`;
     case "PAY_LAST_PLACE_PERCENT":
       return `You pay the last-place player ${effect.percent}% of your cash.`;
+    case "MOVE_BACKWARD":
+      return `Move back ${effect.squares} ${effect.squares === 1 ? "square" : "squares"}.`;
+    case "STOCK_PRICE_PERCENT_RANDOM_DISTRICT":
+      return effect.percent >= 0
+        ? `A random district's stock price rises by ${effect.percent}%.`
+        : `A random district's stock price falls by ${Math.abs(effect.percent)}%.`;
+    case "STOCK_PRICE_PERCENT_ALL_DISTRICTS":
+      return effect.percent >= 0
+        ? `Every district's stock price rises by ${effect.percent}%.`
+        : `Every district's stock price falls by ${Math.abs(effect.percent)}%.`;
+    case "GAIN_RANDOM_SHARES":
+      return `Gain ${effect.shares} free shares in a random district.`;
+    case "GAIN_DIVIDEND_PERCENT":
+      return `Gain a ${effect.percent}% cash dividend on all the shares you currently hold.`;
   }
 }

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { CHARACTERS } from "@shared/content/characters";
 import type { ClientAction, GameState } from "@shared/engine/types";
+import PenguinGlyph from "./PenguinGlyph";
 
 export default function Lobby({
   state,
@@ -50,6 +51,9 @@ export default function Lobby({
                 style={{ borderColor: c.color }}
                 onClick={() => setCharacterId(c.id)}
               >
+                <svg viewBox="-9 -10 18 20" className="character-portrait">
+                  <PenguinGlyph color={c.color} />
+                </svg>
                 <strong>{c.name}</strong>
                 <span>{c.tagline}</span>
               </button>

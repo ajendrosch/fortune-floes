@@ -35,6 +35,13 @@ export interface ShopState {
   invested: number;
 }
 
+export interface DistrictMarket {
+  district: number;
+  sharePrice: number;
+  /** playerId -> number of shares held */
+  holders: Record<string, number>;
+}
+
 export interface PlayerState {
   id: string;
   name: string;
@@ -68,6 +75,18 @@ export interface CardDraw {
   resultLog: string;
 }
 
+export interface PendingTrade {
+  id: number;
+  fromId: string;
+  toId: string;
+  /** Square id of the shop the proposer is offering up, if any. */
+  offerSquareId: number | null;
+  /** Square id of the shop the proposer wants from the other player, if any. */
+  requestSquareId: number | null;
+  /** Extra cash the proposer throws in (positive) or asks for (negative) to balance the deal. */
+  cashAdjustment: number;
+}
+
 export interface GameSettings {
   targetNetWorth: number;
   maxPlayers: number;
@@ -86,6 +105,9 @@ export interface GameState {
   settings: GameSettings;
   players: PlayerState[];
   shops: Record<number, ShopState>;
+  districtMarkets: DistrictMarket[];
+  pendingTrade: PendingTrade | null;
+  nextTradeId: number;
   currentPlayerIndex: number;
   turnPhase: TurnPhase;
   lastRoll: number | null;
@@ -104,15 +126,29 @@ export type ClientAction =
   | { type: "BUY_SHOP"; accept: boolean }
   | { type: "INVEST_SHOP"; accept: boolean; amount: number }
   | { type: "SELL_SHOP"; squareId: number }
+  | { type: "BUY_STOCK"; district: number; shares: number }
+  | { type: "SELL_STOCK"; district: number; shares: number }
+  | { type: "PROPOSE_TRADE"; toId: string; offerSquareId: number | null; requestSquareId: number | null; cashAdjustment: number }
+  | { type: "RESPOND_TRADE"; accept: boolean }
   | { type: "SET_TARGET_NET_WORTH"; amount: number };
 
 /** Selling a shop back to the bank to cover a cash shortfall only pays this fraction of its value. */
 export const FORCED_SALE_FRACTION = 0.75;
+
+export function stockHoldingsValue(state: GameState, playerId: string): number {
+  let total = 0;
+  for (const market of state.districtMarkets) {
+    const shares = market.holders[playerId] ?? 0;
+    total += shares * market.sharePrice;
+  }
+  return total;
+}
 
 export function netWorth(state: GameState, player: PlayerState): number {
   let total = player.cash;
   for (const shop of Object.values(state.shops)) {
     if (shop.ownerId === player.id) total += shop.value;
   }
+  total += stockHoldingsValue(state, player.id);
   return total;
 }

@@ -7,6 +7,9 @@ import DicePanel from "./DicePanel";
 import CardModal from "./CardModal";
 import ShopDialog from "./ShopDialog";
 import DebtDialog from "./DebtDialog";
+import StockMarketPanel from "./StockMarketPanel";
+import TradePanel from "./TradePanel";
+import PenguinGlyph from "./PenguinGlyph";
 
 const SQUARE_ICON: Record<string, string> = {
   bank: "🏦",
@@ -131,10 +134,9 @@ export default function Board({
                   style={{ transform: `translate(${center.x + dx}px, ${center.y + dy}px)`, transition: "transform 0.5s ease" }}
                 >
                   {isMe && <circle r={3.6} fill="none" stroke="#fde047" strokeWidth={0.8} />}
-                  <circle r={2.6} fill={color} stroke="#fff" strokeWidth={0.5} opacity={p.bankrupt ? 0.3 : 1} />
-                  <text y={0.9} textAnchor="middle" fontSize={2.8}>
-                    🐧
-                  </text>
+                  <g transform="scale(0.45)">
+                    <PenguinGlyph color={color} faded={p.bankrupt} />
+                  </g>
                 </g>
               );
             })}
@@ -164,6 +166,8 @@ export default function Board({
             </span>
           ))}
         </div>
+        {isMyTurn && state.turnPhase === "awaiting-roll" && <StockMarketPanel state={state} playerId={playerId} send={send} />}
+        <TradePanel state={state} playerId={playerId} send={send} />
         <div className="log-feed">
           {state.log
             .slice()

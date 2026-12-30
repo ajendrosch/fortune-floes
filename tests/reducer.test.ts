@@ -11,6 +11,7 @@ import {
   endTurnAndAdvance,
   connectionMultiplier,
   recalcShopPricing,
+  MAX_SHARES_PER_TRANSACTION,
 } from "../shared/engine/reducer";
 import { squareAt, BOARD_LENGTH } from "../shared/engine/board";
 import { cardById } from "../shared/engine/cards";
@@ -418,5 +419,237 @@ describe("forced liquidation on debt", () => {
     expect(player.cash).toBe(0);
     expect(state.shops[1].ownerId).toBeNull();
     expect(state.shops[1].invested).toBe(0);
+  });
+});
+
+describe("stock market", () => {
+  it("lets the current player buy shares in a district, deducting cash and recording the holding", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    const price = state.districtMarkets[0].sharePrice;
+    state = applyAction(state, "p1", { type: "BUY_STOCK", district: 0, shares: 10 });
+    const player = state.players.find((p) => p.id === "p1")!;
+    expect(player.cash).toBe(STARTING_CASH - 10 * price);
+    expect(state.districtMarkets[0].holders["p1"]).toBe(10);
+  });
+
+  it("refuses to buy more shares than the player can afford", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    state = { ...state, players: state.players.map((p, i) => (i === 0 ? { ...p, cash: 5 } : p)) };
+    const before = state;
+    state = applyAction(state, "p1", { type: "BUY_STOCK", district: 0, shares: 10 });
+    expect(state).toBe(before);
+  });
+
+  it("lets a player sell shares they own and credits the proceeds", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    state = applyAction(state, "p1", { type: "BUY_STOCK", district: 0, shares: 10 });
+    const cashAfterBuy = state.players.find((p) => p.id === "p1")!.cash;
+    const price = state.districtMarkets[0].sharePrice;
+    state = applyAction(state, "p1", { type: "SELL_STOCK", district: 0, shares: 4 });
+    const player = state.players.find((p) => p.id === "p1")!;
+    expect(player.cash).toBe(cashAfterBuy + 4 * price);
+    expect(state.districtMarkets[0].holders["p1"]).toBe(6);
+  });
+
+  it("caps a sell request at however many shares the player actually holds", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    state = applyAction(state, "p1", { type: "BUY_STOCK", district: 0, shares: 3 });
+    const price = state.districtMarkets[0].sharePrice;
+    const cashBeforeSell = state.players[0].cash;
+    state = applyAction(state, "p1", { type: "SELL_STOCK", district: 0, shares: 100 });
+    const player = state.players.find((p) => p.id === "p1")!;
+    expect(state.districtMarkets[0].holders["p1"]).toBe(0);
+    expect(player.cash).toBe(cashBeforeSell + 3 * price);
+  });
+
+  it("caps a buy request at however many shares the player can actually afford", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    const price = state.districtMarkets[0].sharePrice;
+    const affordable = Math.floor(STARTING_CASH / price);
+    state = applyAction(state, "p1", { type: "BUY_STOCK", district: 0, shares: affordable + 500 });
+    expect(state.districtMarkets[0].holders["p1"]).toBe(Math.min(affordable, MAX_SHARES_PER_TRANSACTION));
+  });
+
+  it("only allows stock trades on your own turn, before rolling", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    const before = state;
+    const result = applyAction(state, "p2", { type: "BUY_STOCK", district: 0, shares: 1 });
+    expect(result).toBe(before);
+  });
+
+  it("counts stock holdings toward net worth", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    const price = state.districtMarkets[0].sharePrice;
+    state = applyAction(state, "p1", { type: "BUY_STOCK", district: 0, shares: 10 });
+    const player = state.players.find((p) => p.id === "p1")!;
+    expect(netWorth(state, player)).toBe(player.cash + 10 * price);
+  });
+
+  it("moves a district's share price when its total shop value changes", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    const priceBefore = state.districtMarkets[squareAt(1).district].sharePrice;
+    state = { ...state, turnPhase: "awaiting-shop-decision", pendingDecision: { squareId: 1, kind: "buy" } };
+    state = applyAction(state, "p1", { type: "BUY_SHOP", accept: true });
+    state = {
+      ...state,
+      currentPlayerIndex: 0,
+      turnPhase: "awaiting-shop-decision",
+      pendingDecision: { squareId: 1, kind: "invest" },
+    };
+    state = applyAction(state, "p1", { type: "INVEST_SHOP", accept: true, amount: 900 });
+    const priceAfter = state.districtMarkets[squareAt(1).district].sharePrice;
+    expect(priceAfter).toBeGreaterThan(priceBefore);
+  });
+});
+
+describe("player trading", () => {
+  it("proposes a trade and completes it once the other player accepts", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    state = {
+      ...state,
+      shops: {
+        ...state.shops,
+        1: { ...state.shops[1], ownerId: "p1" },
+        9: { ...state.shops[9], ownerId: "p2" },
+      },
+    };
+    state = applyAction(state, "p1", {
+      type: "PROPOSE_TRADE",
+      toId: "p2",
+      offerSquareId: 1,
+      requestSquareId: 9,
+      cashAdjustment: 0,
+    });
+    expect(state.pendingTrade).not.toBeNull();
+    state = applyAction(state, "p2", { type: "RESPOND_TRADE", accept: true });
+    expect(state.pendingTrade).toBeNull();
+    expect(state.shops[1].ownerId).toBe("p2");
+    expect(state.shops[9].ownerId).toBe("p1");
+  });
+
+  it("applies a cash adjustment as part of an accepted trade", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    state = { ...state, shops: { ...state.shops, 1: { ...state.shops[1], ownerId: "p1" } } };
+    const p1CashBefore = state.players[0].cash;
+    const p2CashBefore = state.players[1].cash;
+    state = applyAction(state, "p1", {
+      type: "PROPOSE_TRADE",
+      toId: "p2",
+      offerSquareId: 1,
+      requestSquareId: null,
+      cashAdjustment: -200, // p1 wants 200 coins from p2 for this shop
+    });
+    state = applyAction(state, "p2", { type: "RESPOND_TRADE", accept: true });
+    expect(state.shops[1].ownerId).toBe("p2");
+    expect(state.players.find((p) => p.id === "p1")!.cash).toBe(p1CashBefore + 200);
+    expect(state.players.find((p) => p.id === "p2")!.cash).toBe(p2CashBefore - 200);
+  });
+
+  it("clears the pending trade without changing ownership when the other player declines", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    state = { ...state, shops: { ...state.shops, 1: { ...state.shops[1], ownerId: "p1" } } };
+    state = applyAction(state, "p1", {
+      type: "PROPOSE_TRADE",
+      toId: "p2",
+      offerSquareId: 1,
+      requestSquareId: null,
+      cashAdjustment: 0,
+    });
+    state = applyAction(state, "p2", { type: "RESPOND_TRADE", accept: false });
+    expect(state.pendingTrade).toBeNull();
+    expect(state.shops[1].ownerId).toBe("p1");
+  });
+
+  it("only lets the targeted player respond to a trade", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    state = { ...state, shops: { ...state.shops, 1: { ...state.shops[1], ownerId: "p1" } } };
+    state = applyAction(state, "p1", {
+      type: "PROPOSE_TRADE",
+      toId: "p2",
+      offerSquareId: 1,
+      requestSquareId: null,
+      cashAdjustment: 0,
+    });
+    const before = state;
+    const result = applyAction(state, "p1", { type: "RESPOND_TRADE", accept: true });
+    expect(result).toBe(before);
+  });
+
+  it("refuses a second trade proposal while one is already pending", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    state = { ...state, shops: { ...state.shops, 1: { ...state.shops[1], ownerId: "p1" }, 2: { ...state.shops[2], ownerId: "p1" } } };
+    state = applyAction(state, "p1", {
+      type: "PROPOSE_TRADE",
+      toId: "p2",
+      offerSquareId: 1,
+      requestSquareId: null,
+      cashAdjustment: 0,
+    });
+    const before = state;
+    state = applyAction(state, "p1", {
+      type: "PROPOSE_TRADE",
+      toId: "p2",
+      offerSquareId: 2,
+      requestSquareId: null,
+      cashAdjustment: 0,
+    });
+    expect(state).toBe(before);
+  });
+});
+
+describe("new card effects", () => {
+  it("MOVE_BACKWARD moves the player back without collecting suits along the way", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    state = { ...state, players: state.players.map((p, i) => (i === 0 ? { ...p, position: 10 } : p)) };
+    const card = cardById("c25"); // Backward Current: back 3
+    state = applyCard(state, "p1", card);
+    const player = state.players.find((p) => p.id === "p1")!;
+    expect(player.position).toBe(7);
+  });
+
+  it("GAIN_DIVIDEND_PERCENT pays out based on current stock holdings value", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    state = {
+      ...state,
+      districtMarkets: state.districtMarkets.map((m, i) => (i === 0 ? { ...m, sharePrice: 50, holders: { p1: 10 } } : m)),
+    };
+    const cashBefore = state.players[0].cash;
+    const card = cardById("c26"); // Dividend Day: 15%
+    state = applyCard(state, "p1", card);
+    const player = state.players.find((p) => p.id === "p1")!;
+    expect(player.cash).toBe(cashBefore + Math.round(500 * 0.15));
+  });
+
+  it("GAIN_RANDOM_SHARES grants free shares in some district", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    const card = cardById("c27"); // Insider Tip: 5 shares
+    state = applyCard(state, "p1", card);
+    const totalShares = state.districtMarkets.reduce((sum, m) => sum + (m.holders["p1"] ?? 0), 0);
+    expect(totalShares).toBe(5);
+  });
+
+  it("STOCK_PRICE_PERCENT_ALL_DISTRICTS moves every district's share price", () => {
+    let state = createInitialState(1);
+    state = joinTwoPlayers(state);
+    const before = state.districtMarkets.map((m) => m.sharePrice);
+    const card = cardById("c28"); // Market Rally: +15% all districts
+    state = applyCard(state, "p1", card);
+    state.districtMarkets.forEach((m, i) => expect(m.sharePrice).toBeGreaterThan(before[i]));
   });
 });
